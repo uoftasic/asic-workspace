@@ -38,8 +38,9 @@ import {
 } from '../../src/toolCommands';
 
 const TEST_CONTAINER_NAME = 'asic-edu-osic-e2e-test';
-const WORKSPACE_ROOT = '/Users/vraj/Documents/uoftasic/edu/workspace';
-const EXT_ROOT = '/Users/vraj/Documents/uoftasic/edu/vscode-workbench';
+const EXT_ROOT = path.resolve(__dirname, '../..');
+const WORKSPACE_ROOT =
+  process.env.UOFTASIC_WORKSPACE_PATH || path.resolve(__dirname, '../../../workspace');
 
 /**
  * Tiny local HTTP harness that serves the EXACT bundled Webview client (`dist/webview/desktop.js`)

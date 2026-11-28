@@ -61,9 +61,9 @@ describe('pathMapping', () => {
 
   it('compares host paths according to OS case rules', () => {
     expect(hostPathsEqual('C:\\Work\\Space\\', 'c:\\work\\space', 'win32')).toBe(true);
-    expect(hostPathsEqual('/Users/Vraj/Workspace/', '/users/vraj/workspace', 'darwin')).toBe(true);
-    expect(hostPathsEqual('/home/Vraj/ws', '/home/vraj/ws', 'linux')).toBe(false);
-    expect(hostPathsEqual('/home/vraj/ws/', '/home/vraj/ws', 'linux')).toBe(true);
+    expect(hostPathsEqual('/Users/Student/Workspace/', '/users/student/workspace', 'darwin')).toBe(true);
+    expect(hostPathsEqual('/home/Student/ws', '/home/student/ws', 'linux')).toBe(false);
+    expect(hostPathsEqual('/home/student/ws/', '/home/student/ws', 'linux')).toBe(true);
   });
 
   it('safely shell-quotes spaces, quotes, and shell metacharacters', () => {

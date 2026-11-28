@@ -45,7 +45,7 @@ describe('config', () => {
   });
 
   it('reads real uoftasic/workspace volare.lock when present', () => {
-    const realWs = '/Users/vraj/Documents/uoftasic/edu/workspace';
+    const realWs = path.resolve(__dirname, '../../../workspace');
     if (fs.existsSync(realWs)) {
       const lock = readVolareLock(realWs);
       expect(lock.pdk).toBe('sky130A');

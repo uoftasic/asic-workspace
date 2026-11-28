@@ -51,6 +51,8 @@ Install **one** supported OCI container runtime:
 
 ## Installation (`.vsix`)
 
+Download the latest `uoft-asic-workbench-*.vsix` from [GitHub Releases](https://github.com/uoftasic/vscode-workspace/releases), then run:
+
 ```bash
 code --install-extension uoft-asic-workbench-0.1.0.vsix
 ```
@@ -60,5 +62,6 @@ Or in VS Code: **Extensions (`Cmd+Shift+X` / `Ctrl+Shift+X`) → `...` → Insta
 ## Links
 
 - UofT ASIC Education Portal: <https://edu.uoftasic.com/>
+- Extension Repository: <https://github.com/uoftasic/vscode-workspace>
 - Shared Workspace Repo: <https://github.com/uoftasic/workspace>
 - Organization: <https://github.com/uoftasic>

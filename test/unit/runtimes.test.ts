@@ -165,7 +165,7 @@ describe('OCI runtimes (Docker, Podman, Apple container)', () => {
           },
           mounts: [
             {
-              source: '/Users/vraj/Documents/uoftasic/edu/workspace',
+              source: '/Users/student/uoftasic/workspace',
               destination: '/foss/designs',
             },
           ],
@@ -183,7 +183,7 @@ describe('OCI runtimes (Docker, Podman, Apple container)', () => {
     ]);
     const appleInsp = parseAppleContainerInspectJson(appleJson, 'asic-edu-osic');
     expect(appleInsp.running).toBe(true);
-    expect(appleInsp.mounts[0].source).toBe('/Users/vraj/Documents/uoftasic/edu/workspace');
+    expect(appleInsp.mounts[0].source).toBe('/Users/student/uoftasic/workspace');
     expect(extractNoVncHostPort(appleInsp)).toBe(8080);
     expect(appleInsp.env.VNC_PW).toBe('abc123');
 

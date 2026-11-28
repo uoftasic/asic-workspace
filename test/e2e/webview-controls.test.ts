@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const EXT_ROOT = '/Users/vraj/Documents/uoftasic/edu/vscode-workbench';
+const EXT_ROOT = path.resolve(__dirname, '../..');
 
 interface RecordedMessage {
   type: string;
