@@ -1,0 +1,692 @@
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import {
+  buildIsolatedContainerName,
+  normalizeSettings,
+} from './config';
+import {
+  ContainerManager,
+  type MountMismatchAction,
+} from './containerManager';
+import { DesktopPanelManager } from './desktopPanel';
+import { findCrlfFiles, fixCrlfInFiles } from './lineEndings';
+import {
+  addCourseModule,
+  listInstalledModules,
+  UOFTASIC_COURSE_CATALOG,
+} from './modulesManager';
+import { getPdkDefinition } from './pdk';
+import { NodeCommandRunner } from './runtimes/execUtil';
+import {
+  ModulesTreeProvider,
+  ModuleTreeItem,
+  ToolsAndPdkTreeProvider,
+  WorkbenchTreeProvider,
+} from './sidebarProvider';
+import { runSmokeTest } from './smokeTest';
+import { WorkbenchStatusBar } from './statusBar';
+import {
+  ContainerTerminalLinkProvider,
+  ContainerTerminalProfileProvider,
+  openContainerTerminal,
+} from './terminalProfile';
+import { ToolLauncher } from './toolLauncher';
+import type { WorkbenchSettings } from './types';
+
+export interface ExtensionApi {
+  manager: ContainerManager;
+  desktopPanel: DesktopPanelManager;
+  toolLauncher: ToolLauncher;
+  getStatus: () => ReturnType<ContainerManager['getStatus']>;
+}
+
+function readVsCodeSettings(): WorkbenchSettings {
+  const cfg = vscode.workspace.getConfiguration('uoftasic');
+  return normalizeSettings({
+    runtime: cfg.get('runtime'),
+    image: cfg.get('image'),
+    imageTag: cfg.get('imageTag'),
+    containerName: cfg.get('containerName'),
+    defaultPdk: cfg.get('defaultPdk'),
+    vncPassword: cfg.get('vncPassword'),
+    hostPort: cfg.get('hostPort'),
+    vncResolution: cfg.get('vncResolution'),
+    resizeMode: cfg.get('resizeMode'),
+    clipboardAutoSync: cfg.get('clipboardAutoSync'),
+    macCmdToCtrl: cfg.get('macCmdToCtrl'),
+    appleMemory: cfg.get('appleMemory'),
+    appleCpus: cfg.get('appleCpus'),
+    preferHostSurfer: cfg.get('preferHostSurfer'),
+    autoStart: cfg.get('autoStart'),
+    checkLineEndings: cfg.get('checkLineEndings'),
+  });
+}
+
+function getPrimaryWorkspacePath(): string | undefined {
+  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
+
+export async function activate(
+  context: vscode.ExtensionContext
+): Promise<ExtensionApi> {
+  const output = vscode.window.createOutputChannel('UofT ASIC Workbench');
+  const log = (line: string): void => {
+    const ts = new Date().toISOString().slice(11, 19);
+    output.appendLine(`[${ts}] ${line}`);
+  };
+  context.subscriptions.push(output);
+
+  const settings = readVsCodeSettings();
+  const workspacePath = getPrimaryWorkspacePath();
+  const runner = new NodeCommandRunner();
+
+  const manager = new ContainerManager(settings, workspacePath, {
+    runner,
+    log,
+  });
+  context.subscriptions.push({ dispose: () => manager.dispose() });
+
+  const workbenchTree = new WorkbenchTreeProvider(manager);
+  const toolsTree = new ToolsAndPdkTreeProvider(manager);
+  const modulesTree = new ModulesTreeProvider(manager);
+
+  const refreshAllTrees = (): void => {
+    workbenchTree.refresh();
+    toolsTree.refresh();
+    modulesTree.refresh();
+  };
+
+  manager.on('status', () => {
+    refreshAllTrees();
+  });
+
+  manager.on('externalStop', (containerName: string) => {
+    void vscode.window
+      .showWarningMessage(
+        `Workbench container "${containerName}" stopped externally.`,
+        'Restart Workbench'
+      )
+      .then((choice) => {
+        if (choice === 'Restart Workbench') {
+          void vscode.commands.executeCommand('uoftasic.startWorkbench');
+        }
+      });
+  });
+
+  const handleMountMismatch = async (
+    mountedSource: string,
+    currentWorkspace: string
+  ): Promise<MountMismatchAction> => {
+    const pick = await vscode.window.showWarningMessage(
+      `Container "${manager.getStatus().containerName}" is already running and mounted to "${mountedSource}" instead of "${currentWorkspace}".`,
+      { modal: true },
+      'Recreate for This Folder',
+      'Start Isolated Container',
+      'Attach Anyway'
+    );
+    if (pick === 'Recreate for This Folder') {
+      return 'recreate';
+    }
+    if (pick === 'Start Isolated Container') {
+      const isolatedName = buildIsolatedContainerName(
+        manager.getSettings().containerName,
+        currentWorkspace
+      );
+      manager.setContainerName(isolatedName);
+      log(`Using isolated container name "${isolatedName}" for ${currentWorkspace}`);
+      return 'isolate';
+    }
+    if (pick === 'Attach Anyway') {
+      return 'attach';
+    }
+    return 'cancel';
+  };
+
+  const ensureWorkbenchRunning = async (): Promise<boolean> => {
+    const status = manager.getStatus();
+    if (status.phase === 'running' || status.phase === 'in-container') {
+      return true;
+    }
+    if (!manager.getWorkspacePath()) {
+      const choice = await vscode.window.showWarningMessage(
+        'Open a workspace or ASIC design folder first to start the UofT ASIC Workbench.',
+        'Clone UofT ASIC Workspace',
+        'Open Folder'
+      );
+      if (choice === 'Clone UofT ASIC Workspace') {
+        await vscode.commands.executeCommand('uoftasic.cloneWorkspace');
+      } else if (choice === 'Open Folder') {
+        await vscode.commands.executeCommand('vscode.openFolder');
+      }
+      return false;
+    }
+
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'UofT ASIC Workbench',
+          cancellable: false,
+        },
+        async (progress) => {
+          await manager.ensureRunning({
+            onMountMismatch: handleMountMismatch,
+            onProgress: (msg) => progress.report({ message: msg }),
+          });
+        }
+      );
+      const after = manager.getStatus();
+      return after.phase === 'running' || after.phase === 'in-container';
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const choice = await vscode.window.showErrorMessage(
+        `Could not start UofT ASIC Workbench: ${msg}`,
+        'Show Logs'
+      );
+      if (choice === 'Show Logs') {
+        output.show(true);
+      }
+      return false;
+    }
+  };
+
+  let toolLauncher!: ToolLauncher;
+
+  const desktopPanel = new DesktopPanelManager(
+    context.extensionUri,
+    manager,
+    {
+      onRequestStartContainer: async () => {
+        await ensureWorkbenchRunning();
+      },
+      onOpenTerminal: async () => {
+        await openContainerTerminal(manager, ensureWorkbenchRunning);
+      },
+      onLaunchTool: async (tool) => {
+        if (tool === 'xschem') {
+          await toolLauncher.launchXschem();
+        } else if (tool === 'klayout') {
+          await toolLauncher.launchKlayout();
+        } else if (tool === 'magic') {
+          await toolLauncher.launchMagic();
+        } else if (tool === 'surfer') {
+          await toolLauncher.openInSurfer();
+        }
+      },
+      onSettingsChanged: (patch) => {
+        const cfg = vscode.workspace.getConfiguration('uoftasic');
+        if (patch.resizeMode !== undefined) {
+          void cfg.update(
+            'resizeMode',
+            patch.resizeMode,
+            vscode.ConfigurationTarget.Global
+          );
+        }
+        if (patch.clipboardAutoSync !== undefined) {
+          void cfg.update(
+            'clipboardAutoSync',
+            patch.clipboardAutoSync,
+            vscode.ConfigurationTarget.Global
+          );
+        }
+        if (patch.macCmdToCtrl !== undefined) {
+          void cfg.update(
+            'macCmdToCtrl',
+            patch.macCmdToCtrl,
+            vscode.ConfigurationTarget.Global
+          );
+        }
+      },
+    },
+    log
+  );
+  context.subscriptions.push(desktopPanel);
+
+  toolLauncher = new ToolLauncher(
+    manager,
+    desktopPanel,
+    ensureWorkbenchRunning,
+    log
+  );
+
+  // Register Activity Bar views
+  context.subscriptions.push(
+    vscode.window.registerTreeDataProvider('uoftasic.workbenchView', workbenchTree),
+    vscode.window.registerTreeDataProvider('uoftasic.toolsView', toolsTree),
+    vscode.window.registerTreeDataProvider('uoftasic.modulesView', modulesTree),
+    new WorkbenchStatusBar(manager),
+    vscode.window.registerTerminalProfileProvider(
+      'uoftasic.containerShell',
+      new ContainerTerminalProfileProvider(manager, ensureWorkbenchRunning)
+    ),
+    vscode.window.registerTerminalLinkProvider(
+      new ContainerTerminalLinkProvider(() => manager.getWorkspacePath())
+    )
+  );
+
+  // Register commands
+  context.subscriptions.push(
+    vscode.commands.registerCommand('uoftasic.startWorkbench', async () => {
+      const ok = await ensureWorkbenchRunning();
+      if (ok) {
+        await desktopPanel.openOrReveal(vscode.ViewColumn.Beside);
+      }
+    }),
+
+    vscode.commands.registerCommand('uoftasic.stopWorkbench', async () => {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Stopping UofT ASIC Workbench...',
+        },
+        async () => {
+          await manager.stop();
+        }
+      );
+      void vscode.window.showInformationMessage('UofT ASIC Workbench stopped.');
+    }),
+
+    vscode.commands.registerCommand('uoftasic.restartWorkbench', async () => {
+      try {
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: 'Restarting UofT ASIC Workbench...',
+          },
+          async (progress) => {
+            await manager.restart({
+              onProgress: (msg) => progress.report({ message: msg }),
+            });
+          }
+        );
+        if (desktopPanel.isOpen()) {
+          await desktopPanel.openOrReveal(vscode.ViewColumn.Beside);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        void vscode.window.showErrorMessage(`Restart failed: ${msg}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('uoftasic.openDesktop', async () => {
+      const ok = await ensureWorkbenchRunning();
+      if (ok) {
+        await desktopPanel.openOrReveal(vscode.ViewColumn.Beside);
+      }
+    }),
+
+    vscode.commands.registerCommand('uoftasic.openTerminal', async () => {
+      await openContainerTerminal(manager, ensureWorkbenchRunning);
+    }),
+
+    vscode.commands.registerCommand(
+      'uoftasic.switchPdk',
+      async (directPdk?: string) => {
+        const status = manager.getStatus();
+        let chosen = directPdk;
+        if (!chosen) {
+          const picks = status.availablePdks.map((id) => {
+            const def = getPdkDefinition(id);
+            return {
+              label: id,
+              description: id === status.activePdk ? 'Active' : def.foundry,
+              detail: def.stdCellLibrary
+                ? `STD_CELL_LIBRARY=${def.stdCellLibrary} • KLayout tech=${def.klayoutTech}`
+                : def.label,
+            };
+          });
+          const sel = await vscode.window.showQuickPick(picks, {
+            placeHolder: 'Select active open PDK for terminals and EDA tools',
+          });
+          chosen = sel?.label;
+        }
+        if (chosen) {
+          manager.setActivePdk(chosen);
+          await vscode.workspace
+            .getConfiguration('uoftasic')
+            .update('defaultPdk', chosen, vscode.ConfigurationTarget.Workspace);
+          log(`Switched active PDK to ${chosen}`);
+          desktopPanel.notifyToast(`Active PDK: ${chosen}`);
+          void vscode.window.showInformationMessage(
+            `Active PDK set to ${chosen}. New container shells and EDA tool launches will use ${chosen}.`
+          );
+        }
+      }
+    ),
+
+    vscode.commands.registerCommand('uoftasic.selectRuntime', async () => {
+      await manager.refresh();
+      const infos = manager.getRuntimeInfos();
+      const picks: vscode.QuickPickItem[] = [
+        {
+          label: 'auto',
+          description: 'Recommended',
+          detail: 'Automatically pick the best available OCI runtime',
+        },
+        ...infos.map((info) => ({
+          label: info.kind,
+          description: info.available
+            ? info.daemonRunning
+              ? 'Running'
+              : 'Installed (stopped)'
+            : 'Not installed',
+          detail: info.detail || info.version,
+        })),
+      ];
+      const sel = await vscode.window.showQuickPick(picks, {
+        placeHolder: 'Select container runtime (Apple container, Docker, or Podman)',
+      });
+      if (sel) {
+        await vscode.workspace
+          .getConfiguration('uoftasic')
+          .update('runtime', sel.label, vscode.ConfigurationTarget.Global);
+        manager.updateContext(readVsCodeSettings(), getPrimaryWorkspacePath());
+        await manager.refresh();
+      }
+    }),
+
+    vscode.commands.registerCommand('uoftasic.runSmokeTest', async () => {
+      const ok = await ensureWorkbenchRunning();
+      if (!ok) {
+        return;
+      }
+      output.show(true);
+      log('Running workspace smoke test...');
+      const report = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Running UofT ASIC smoke test...',
+        },
+        async () => runSmokeTest(manager, (line) => output.appendLine(line))
+      );
+      workbenchTree.setSmokeReport(report);
+      if (report.passed) {
+        void vscode.window.showInformationMessage(
+          `Smoke test passed (${report.items.filter((i) => i.status === 'ok').length} checks OK).`
+        );
+      } else {
+        const failedCount = report.items.filter((i) => i.status === 'fail').length;
+        void vscode.window.showErrorMessage(
+          `Smoke test failed (${failedCount} check(s) failed). See the UofT ASIC Workbench sidebar or logs.`
+        );
+      }
+    }),
+
+    vscode.commands.registerCommand('uoftasic.fixLineEndings', async () => {
+      const ws = getPrimaryWorkspacePath();
+      if (!ws) {
+        void vscode.window.showWarningMessage('Open a workspace folder first.');
+        return;
+      }
+      const crlfFiles = findCrlfFiles(ws);
+      if (crlfFiles.length === 0) {
+        void vscode.window.showInformationMessage(
+          'All shell scripts and EDA config files already use Linux (LF) line endings.'
+        );
+        return;
+      }
+      const fixed = fixCrlfInFiles(crlfFiles);
+      log(`Converted ${fixed.length} file(s) from CRLF to LF.`);
+      void vscode.window.showInformationMessage(
+        `Converted ${fixed.length} file(s) from Windows CRLF to Linux LF.`
+      );
+    }),
+
+    vscode.commands.registerCommand('uoftasic.cloneWorkspace', async () => {
+      const folders = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: 'Select parent folder for workspace clone',
+      });
+      if (!folders || folders.length === 0) {
+        return;
+      }
+      const targetDir = path.join(folders[0].fsPath, 'workspace');
+      output.show(true);
+      try {
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: 'Cloning uoftasic/workspace...',
+          },
+          async () => {
+            const res = await runner.exec(
+              'git',
+              ['clone', 'https://github.com/uoftasic/workspace.git', targetDir],
+              {
+                env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+                onStdoutLine: (l) => output.appendLine(l),
+                onStderrLine: (l) => output.appendLine(l),
+                timeoutMs: 120000,
+              }
+            );
+            if (res.exitCode !== 0) {
+              throw new Error(res.stderr.trim() || `git clone exited with ${res.exitCode}`);
+            }
+          }
+        );
+        await vscode.commands.executeCommand(
+          'vscode.openFolder',
+          vscode.Uri.file(targetDir),
+          false
+        );
+      } catch (err) {
+        void vscode.window.showErrorMessage(
+          `Failed to clone uoftasic/workspace: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }),
+
+    vscode.commands.registerCommand('uoftasic.showLogs', () => {
+      output.show(true);
+    }),
+
+    vscode.commands.registerCommand('uoftasic.refresh', async () => {
+      await manager.refresh();
+      refreshAllTrees();
+    }),
+
+    // EDA Tool Launchers
+    vscode.commands.registerCommand('uoftasic.launchXschem', () =>
+      toolLauncher.launchXschem()
+    ),
+    vscode.commands.registerCommand('uoftasic.launchKlayout', () =>
+      toolLauncher.launchKlayout()
+    ),
+    vscode.commands.registerCommand('uoftasic.launchMagic', () =>
+      toolLauncher.launchMagic()
+    ),
+    vscode.commands.registerCommand('uoftasic.launchSurfer', () =>
+      toolLauncher.openInSurfer()
+    ),
+    vscode.commands.registerCommand(
+      'uoftasic.openInXschem',
+      (uri?: vscode.Uri) =>
+        toolLauncher.launchXschem(
+          uri ?? vscode.window.activeTextEditor?.document.uri
+        )
+    ),
+    vscode.commands.registerCommand(
+      'uoftasic.openInKlayout',
+      (uri?: vscode.Uri) =>
+        toolLauncher.launchKlayout(
+          uri ?? vscode.window.activeTextEditor?.document.uri
+        )
+    ),
+    vscode.commands.registerCommand(
+      'uoftasic.openInMagic',
+      (uri?: vscode.Uri) =>
+        toolLauncher.launchMagic(
+          uri ?? vscode.window.activeTextEditor?.document.uri
+        )
+    ),
+    vscode.commands.registerCommand(
+      'uoftasic.openInSurfer',
+      (uri?: vscode.Uri) =>
+        toolLauncher.openInSurfer(
+          uri ?? vscode.window.activeTextEditor?.document.uri
+        )
+    ),
+    vscode.commands.registerCommand(
+      'uoftasic.simulateNgspice',
+      (uri?: vscode.Uri) => toolLauncher.simulateNgspice(uri)
+    ),
+    vscode.commands.registerCommand(
+      'uoftasic.runInContainer',
+      (uri?: vscode.Uri) => toolLauncher.runScriptInContainer(uri)
+    ),
+
+    // Course Module Commands
+    vscode.commands.registerCommand('uoftasic.addModule', async () => {
+      const ws = getPrimaryWorkspacePath();
+      if (!ws) {
+        void vscode.window.showWarningMessage('Open your workspace folder first.');
+        return;
+      }
+      const installed = new Set(listInstalledModules(ws).map((m) => m.name));
+      const picks: vscode.QuickPickItem[] = [
+        ...UOFTASIC_COURSE_CATALOG.filter((c) => !installed.has(c.id)).map(
+          (c) => ({
+            label: c.id,
+            description: c.track,
+            detail: c.title,
+          })
+        ),
+        {
+          label: '$(edit) Enter custom course name...',
+          description: 'Custom uoftasic repo',
+        },
+      ];
+      const chosen = await vscode.window.showQuickPick(picks, {
+        placeHolder: 'Select a UofT ASIC course module to clone (mod add)',
+      });
+      if (!chosen) {
+        return;
+      }
+      let modName = chosen.label;
+      if (modName.startsWith('$(edit)')) {
+        const input = await vscode.window.showInputBox({
+          prompt: 'Enter course module name (from github.com/uoftasic/<name>)',
+          placeHolder: 'e.g. ad101, dd103, ad104-k',
+        });
+        if (!input) {
+          return;
+        }
+        modName = input.trim();
+      }
+
+      try {
+        output.show(true);
+        const mod = await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `Adding course module "${modName}"...`,
+          },
+          async () =>
+            addCourseModule(ws, modName, runner, (l) => output.appendLine(l))
+        );
+        modulesTree.refresh();
+        void vscode.window.showInformationMessage(
+          `Course module "${mod.name}" added at modules/${mod.name}.`
+        );
+      } catch (err) {
+        void vscode.window.showErrorMessage(
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    }),
+
+    vscode.commands.registerCommand(
+      'uoftasic.openModuleTerminal',
+      async (item?: ModuleTreeItem) => {
+        if (!item?.mod) {
+          return;
+        }
+        await openContainerTerminal(manager, ensureWorkbenchRunning, {
+          name: `ASIC: ${item.mod.name}`,
+          containerCwd: item.mod.containerPath,
+        });
+      }
+    ),
+
+    vscode.commands.registerCommand(
+      'uoftasic.revealModule',
+      async (item?: ModuleTreeItem) => {
+        if (!item?.mod) {
+          return;
+        }
+        await vscode.commands.executeCommand(
+          'revealInExplorer',
+          vscode.Uri.file(item.mod.hostPath)
+        );
+      }
+    ),
+
+    vscode.commands.registerCommand('uoftasic.openCourseDocs', async () => {
+      await vscode.env.openExternal(vscode.Uri.parse('https://edu.uoftasic.com/'));
+    })
+  );
+
+  // React to settings & workspace folder changes
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('uoftasic')) {
+        manager.updateContext(readVsCodeSettings(), getPrimaryWorkspacePath());
+        desktopPanel.applySettings();
+        refreshAllTrees();
+      }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      manager.updateContext(readVsCodeSettings(), getPrimaryWorkspacePath());
+      void manager.refresh();
+    })
+  );
+
+  // Initial discovery (non-blocking feel, fast refresh)
+  const initialStatus = await manager.refresh();
+  log(
+    `Activated UofT ASIC Workbench (workspace=${initialStatus.workspaceKind}, phase=${initialStatus.phase}, runtime=${initialStatus.runtime ?? 'none'}, pdk=${initialStatus.activePdk})`
+  );
+
+  // Beginner guardrail: detect Windows CRLF in .sh / .designinit / xschemrc / .magicrc
+  if (settings.checkLineEndings && workspacePath) {
+    const crlfHits = findCrlfFiles(workspacePath);
+    if (crlfHits.length > 0) {
+      void vscode.window
+        .showWarningMessage(
+          `Found ${crlfHits.length} shell/EDA config file(s) with Windows (CRLF) line endings, which can break tools inside the Linux container.`,
+          'Fix Now (Convert to LF)',
+          'Ignore'
+        )
+        .then((choice) => {
+          if (choice === 'Fix Now (Convert to LF)') {
+            const fixed = fixCrlfInFiles(crlfHits);
+            void vscode.window.showInformationMessage(
+              `Converted ${fixed.length} file(s) to LF.`
+            );
+          }
+        });
+    }
+  }
+
+  // Optional auto-start when configured in settings
+  if (
+    settings.autoStart &&
+    initialStatus.phase === 'stopped' &&
+    initialStatus.workspaceKind === 'uoftasic'
+  ) {
+    void ensureWorkbenchRunning();
+  }
+
+  return {
+    manager,
+    desktopPanel,
+    toolLauncher,
+    getStatus: () => manager.getStatus(),
+  };
+}
+
+export function deactivate(): void {
+  // All resources are cleaned up via context.subscriptions
+}

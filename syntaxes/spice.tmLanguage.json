@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SPICE Netlist",
+  "scopeName": "source.spice",
+  "patterns": [
+    {
+      "name": "comment.line.asterisk.spice",
+      "match": "^\\s*\\*.*$"
+    },
+    {
+      "name": "comment.line.semicolon.spice",
+      "match": ";.*$"
+    },
+    {
+      "name": "keyword.control.directive.spice",
+      "match": "(?i)^\\s*\\.(ac|alter|control|dc|else|elseif|end|endc|endif|ends|foreach|func|global|ic|if|include|lib|meas|measure|model|nodeset|noise|op|option|options|param|plot|print|probe|pz|save|sens|set|step|subckt|temp|tf|title|tran|unset|while|wrdata|write)\\b"
+    },
+    {
+      "name": "entity.name.function.instance.spice",
+      "match": "(?i)^\\s*[bcdefghijklmopqrstuvwxz][a-z0-9_.-]*\\b"
+    },
+    {
+      "name": "string.quoted.double.spice",
+      "begin": "\"",
+      "end": "\""
+    },
+    {
+      "name": "string.quoted.single.spice",
+      "begin": "'",
+      "end": "'"
+    },
+    {
+      "name": "variable.parameter.spice",
+      "match": "(?i)\\b[a-z_][a-z0-9_]*\\s*(?==)"
+    },
+    {
+      "name": "constant.numeric.spice",
+      "match": "(?i)\\b\\d+(?:\\.\\d+)?(?:e[+-]?\\d+|meg|[fpnumkg]|mil)?\\b"
+    }
+  ]
+}

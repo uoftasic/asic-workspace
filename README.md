@@ -1,0 +1,64 @@
+# UofT ASIC Workbench
+
+All-in-one open-source analog and digital ASIC design IDE for Visual Studio Code, built by the [UofT ASIC Team](https://github.com/uoftasic).
+
+Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain directly inside a single VS Code window — no juggling browser tabs, external VNC clients, or manual noVNC clipboard panels.
+
+## Features
+
+- **Embedded EDA Desktop (noVNC in VS Code):**
+  - Renders the container's Linux EDA desktop (XSchem, KLayout, Magic, XFCE) directly inside a VS Code editor tab. Drag the tab out into a floating VS Code window whenever you want multi-monitor layout.
+  - **Automatic bidirectional clipboard sync:** Copy and paste seamlessly between your laptop and the EDA desktop, with TigerVNC `SendPrimary=0` configured automatically so highlighting text in Linux does not overwrite your laptop clipboard. Includes a manual **Sync Clipboard** fallback button in the toolbar.
+  - **Live viewport resizing:** Defaults to RFB dynamic desktop resize (`resizeMode: "remote"`) so the Linux desktop resizes smoothly to match your VS Code split pane, with toggles for **Scale to Fit** and **1:1 Native**.
+  - **macOS `Cmd→Ctrl` ergonomics:** Optional toolbar toggle (on by default on macOS) maps `Cmd+C/V/X/Z/A/S` to Control inside EDA tools and suppresses stray Super/Meta presses when switching apps with `Cmd+Tab`.
+- **First-class OCI container backends:**
+  - **Apple `container`** (macOS 26+ on Apple silicon, with automatic VM RAM/CPU sizing)
+  - **Docker** (Docker Desktop / Docker Engine on macOS, Windows, Linux)
+  - **Podman** (rootless-friendly on Linux/macOS/Windows)
+  - **In-container auto-detection:** When VS Code is already attached inside a Dev Container or Codespace, skips container launch and connects straight to local noVNC and local shell.
+  - **Attach to existing containers:** Automatically detects an already-running `asic-edu-osic` container (including ones launched via `start_vnc.sh` / `start_vnc_apple.sh`) and warns clearly on workspace mount mismatches with options to attach, recreate, or launch an isolated per-folder container.
+- **All Open PDKs in IIC-OSIC-TOOLS (`2026.08` and beyond):**
+  - Supports **SKY130A** (UofT ASIC default), **IHP SG13G2**, **IHP SG13CMOS5L**, and **GF180MCU D** (plus dynamic discovery of any additional PDKs under `/foss/pdks`).
+  - Automatically wires `PDK`, `PDKPATH`, `STD_CELL_LIBRARY`, `SPICE_USERINIT_DIR`, `KLAYOUT_PATH` (preserving `klayout-magic-pcells`), `KMP_PDKS`, `XSCHEMRC`, and KLayout's initial technology for the active PDK.
+- **Integrated Container Shell & Clickable Paths:**
+  - Registers the **UofT ASIC Container Shell** terminal profile with `.designinit` and the active PDK pre-loaded.
+  - Clicking `/foss/designs/...` paths in terminal output opens the exact local file (and line/column) in VS Code.
+- **File-to-Tool Actions & Host-Side Surfer:**
+  - Right-click or click the editor title button on `.sch`/`.sym` (**XSchem**), `.gds`/`.oas` (**KLayout**), `.mag` (**Magic**), `.spice`/`.sp`/`.cir`/`.ckt` (**ngspice**), and `.py`/`.sh` (**Run in Container**).
+  - Opens `.vcd`/`.fst`/`.ghw` waveforms directly on the host using the **Surfer** VS Code extension (`surfer-project.surfer`) for fast native WASM rendering, falling back to container Surfer when not installed.
+- **First-class `uoftasic/workspace` support + Generic ASIC Design Folders:**
+  - Works in **any** ASIC design folder (mounted at `/foss/designs`).
+  - In a `uoftasic/workspace` clone, automatically reads the pinned image tag from `pdk/volare.lock`, provides the **Course Modules (`mod` / `mod add`)** sidebar, structured **Smoke Test** checklist, UofT desktop launchers, and Windows CRLF -> LF line-ending detection & fixing.
+- **Bundled Extension Pack & SPICE Highlighting:**
+  - Ships built-in SPICE/ngspice netlist syntax highlighting (`.spice`, `.sp`, `.cir`, `.ckt`, `.net`) and bundles companion extensions for waveform viewing (`surfer-project.surfer`), Verilog/SystemVerilog (`mshr-h.VerilogHDL`), and Python (`ms-python.python`).
+
+## Local noVNC Server URL
+
+When the workbench container is running, its noVNC server is bound to localhost on the host port allocated by the extension (defaulting to `8080`, or the next free loopback port if `8080` is busy; configurable via `uoftasic.hostPort`):
+
+```text
+http://127.0.0.1:<port>/
+```
+
+You can inspect the active port at any time from the **UofT ASIC Workbench** sidebar (**noVNC Endpoint**), the bottom status bar hover tooltip, or the **UofT ASIC Workbench** Output channel.
+
+## Requirements
+
+Install **one** supported OCI container runtime:
+
+- **macOS (Apple silicon, macOS 26+):** [Apple `container`](https://github.com/apple/container/releases) (`brew install container`) or Docker Desktop / Podman
+- **macOS (Intel) / Windows / Linux:** [Docker Desktop](https://www.docker.com/products/docker-desktop/), Docker Engine, or [Podman](https://podman.io/)
+
+## Installation (`.vsix`)
+
+```bash
+code --install-extension uoft-asic-workbench-0.1.0.vsix
+```
+
+Or in VS Code: **Extensions (`Cmd+Shift+X` / `Ctrl+Shift+X`) → `...` → Install from VSIX...**.
+
+## Links
+
+- UofT ASIC Education Portal: <https://edu.uoftasic.com/>
+- Shared Workspace Repo: <https://github.com/uoftasic/workspace>
+- Organization: <https://github.com/uoftasic>

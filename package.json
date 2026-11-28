@@ -1,0 +1,524 @@
+{
+  "name": "uoft-asic-workbench",
+  "displayName": "UofT ASIC Workbench",
+  "description": "All-in-one open-source analog and digital ASIC design IDE for VS Code: embedded noVNC EDA desktop with bidirectional clipboard and live resizing, Docker/Podman/Apple container orchestration, SKY130/IHP/GF180 PDKs, container shell, XSchem/KLayout/Magic/ngspice/Surfer integration, and UofT ASIC course modules.",
+  "version": "0.1.0",
+  "publisher": "uoftasic",
+  "author": {
+    "name": "UofT ASIC Team",
+    "url": "https://github.com/uoftasic"
+  },
+  "license": "MIT",
+  "homepage": "https://edu.uoftasic.com/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/uoftasic/vscode-workbench.git"
+  },
+  "bugs": {
+    "url": "https://github.com/uoftasic/vscode-workbench/issues"
+  },
+  "icon": "media/icon.png",
+  "keywords": [
+    "asic",
+    "eda",
+    "vlsi",
+    "sky130",
+    "ihp-sg13g2",
+    "gf180mcu",
+    "xschem",
+    "klayout",
+    "magic",
+    "ngspice",
+    "novnc",
+    "iic-osic-tools",
+    "uoftasic",
+    "uoft"
+  ],
+  "categories": [
+    "Other",
+    "Education",
+    "Visualization",
+    "Extension Packs"
+  ],
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionPack": [
+    "surfer-project.surfer",
+    "mshr-h.VerilogHDL",
+    "ms-python.python"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "spice",
+        "aliases": [
+          "SPICE",
+          "ngspice",
+          "spice"
+        ],
+        "extensions": [
+          ".spice",
+          ".sp",
+          ".cir",
+          ".ckt",
+          ".net"
+        ],
+        "configuration": "./syntaxes/spice-language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "spice",
+        "scopeName": "source.spice",
+        "path": "./syntaxes/spice.tmLanguage.json"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "uoftasic-workbench",
+          "title": "UofT ASIC Workbench",
+          "icon": "media/activity-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "uoftasic-workbench": [
+        {
+          "id": "uoftasic.workbenchView",
+          "name": "Workbench"
+        },
+        {
+          "id": "uoftasic.toolsView",
+          "name": "EDA Tools & PDK"
+        },
+        {
+          "id": "uoftasic.modulesView",
+          "name": "Course Modules"
+        }
+      ]
+    },
+    "terminal": {
+      "profiles": [
+        {
+          "id": "uoftasic.containerShell",
+          "title": "UofT ASIC Container Shell",
+          "icon": "$(circuit-board)"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "uoftasic.startWorkbench",
+        "title": "Start Workbench Container",
+        "category": "UofT ASIC",
+        "icon": "$(play)"
+      },
+      {
+        "command": "uoftasic.stopWorkbench",
+        "title": "Stop Workbench Container",
+        "category": "UofT ASIC",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "uoftasic.restartWorkbench",
+        "title": "Restart Workbench Container",
+        "category": "UofT ASIC",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "uoftasic.openDesktop",
+        "title": "Open EDA Desktop",
+        "category": "UofT ASIC",
+        "icon": "$(vm-active)"
+      },
+      {
+        "command": "uoftasic.openTerminal",
+        "title": "Open Container Terminal",
+        "category": "UofT ASIC",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "uoftasic.switchPdk",
+        "title": "Switch Active PDK",
+        "category": "UofT ASIC",
+        "icon": "$(layers)"
+      },
+      {
+        "command": "uoftasic.selectRuntime",
+        "title": "Select Container Runtime",
+        "category": "UofT ASIC",
+        "icon": "$(server-environment)"
+      },
+      {
+        "command": "uoftasic.runSmokeTest",
+        "title": "Run Workspace Smoke Test",
+        "category": "UofT ASIC",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "uoftasic.fixLineEndings",
+        "title": "Fix Windows Line Endings (CRLF -> LF)",
+        "category": "UofT ASIC",
+        "icon": "$(wrench)"
+      },
+      {
+        "command": "uoftasic.cloneWorkspace",
+        "title": "Clone UofT ASIC Workspace",
+        "category": "UofT ASIC",
+        "icon": "$(repo-clone)"
+      },
+      {
+        "command": "uoftasic.showLogs",
+        "title": "Show Workbench Logs",
+        "category": "UofT ASIC",
+        "icon": "$(output)"
+      },
+      {
+        "command": "uoftasic.refresh",
+        "title": "Refresh Workbench",
+        "category": "UofT ASIC",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "uoftasic.launchXschem",
+        "title": "Launch XSchem",
+        "category": "UofT ASIC",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "uoftasic.launchKlayout",
+        "title": "Launch KLayout",
+        "category": "UofT ASIC",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "uoftasic.launchMagic",
+        "title": "Launch Magic",
+        "category": "UofT ASIC",
+        "icon": "$(wand)"
+      },
+      {
+        "command": "uoftasic.launchSurfer",
+        "title": "Launch Surfer",
+        "category": "UofT ASIC",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "uoftasic.openInXschem",
+        "title": "Open in XSchem",
+        "category": "UofT ASIC",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "uoftasic.openInKlayout",
+        "title": "Open in KLayout",
+        "category": "UofT ASIC",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "uoftasic.openInMagic",
+        "title": "Open in Magic",
+        "category": "UofT ASIC",
+        "icon": "$(wand)"
+      },
+      {
+        "command": "uoftasic.openInSurfer",
+        "title": "Open Waveform in Surfer",
+        "category": "UofT ASIC",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "uoftasic.simulateNgspice",
+        "title": "Simulate with ngspice (Container)",
+        "category": "UofT ASIC",
+        "icon": "$(run)"
+      },
+      {
+        "command": "uoftasic.runInContainer",
+        "title": "Run Script in Container",
+        "category": "UofT ASIC",
+        "icon": "$(play)"
+      },
+      {
+        "command": "uoftasic.addModule",
+        "title": "Add Course Module (mod add)",
+        "category": "UofT ASIC",
+        "icon": "$(add)"
+      },
+      {
+        "command": "uoftasic.openModuleTerminal",
+        "title": "Open Terminal in Module",
+        "category": "UofT ASIC",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "uoftasic.revealModule",
+        "title": "Reveal Module in Explorer",
+        "category": "UofT ASIC",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "uoftasic.openCourseDocs",
+        "title": "Open Course Manuals (edu.uoftasic.com)",
+        "category": "UofT ASIC",
+        "icon": "$(book)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "uoftasic.openDesktop",
+          "when": "view == uoftasic.workbenchView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "uoftasic.openTerminal",
+          "when": "view == uoftasic.workbenchView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "uoftasic.refresh",
+          "when": "view == uoftasic.workbenchView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "uoftasic.switchPdk",
+          "when": "view == uoftasic.toolsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "uoftasic.addModule",
+          "when": "view == uoftasic.modulesView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "uoftasic.openCourseDocs",
+          "when": "view == uoftasic.modulesView",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "uoftasic.openModuleTerminal",
+          "when": "view == uoftasic.modulesView && viewItem == module",
+          "group": "inline@1"
+        },
+        {
+          "command": "uoftasic.revealModule",
+          "when": "view == uoftasic.modulesView && viewItem == module",
+          "group": "inline@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "uoftasic.openInXschem",
+          "when": "resourceExtname == .sch || resourceExtname == .sym",
+          "group": "uoftasic@1"
+        },
+        {
+          "command": "uoftasic.openInKlayout",
+          "when": "resourceExtname == .gds || resourceExtname == .gds2 || resourceExtname == .oas",
+          "group": "uoftasic@2"
+        },
+        {
+          "command": "uoftasic.openInMagic",
+          "when": "resourceExtname == .mag",
+          "group": "uoftasic@3"
+        },
+        {
+          "command": "uoftasic.openInSurfer",
+          "when": "resourceExtname == .vcd || resourceExtname == .fst || resourceExtname == .ghw",
+          "group": "uoftasic@4"
+        },
+        {
+          "command": "uoftasic.simulateNgspice",
+          "when": "resourceExtname == .spice || resourceExtname == .sp || resourceExtname == .cir || resourceExtname == .ckt",
+          "group": "uoftasic@5"
+        },
+        {
+          "command": "uoftasic.runInContainer",
+          "when": "resourceExtname == .py || resourceExtname == .sh",
+          "group": "uoftasic@6"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "uoftasic.openInXschem",
+          "when": "resourceExtname == .sch || resourceExtname == .sym",
+          "group": "navigation"
+        },
+        {
+          "command": "uoftasic.openInKlayout",
+          "when": "resourceExtname == .gds || resourceExtname == .gds2 || resourceExtname == .oas",
+          "group": "navigation"
+        },
+        {
+          "command": "uoftasic.openInMagic",
+          "when": "resourceExtname == .mag",
+          "group": "navigation"
+        },
+        {
+          "command": "uoftasic.openInSurfer",
+          "when": "resourceExtname == .vcd || resourceExtname == .fst || resourceExtname == .ghw",
+          "group": "navigation"
+        },
+        {
+          "command": "uoftasic.simulateNgspice",
+          "when": "resourceExtname == .spice || resourceExtname == .sp || resourceExtname == .cir || resourceExtname == .ckt",
+          "group": "navigation"
+        },
+        {
+          "command": "uoftasic.runInContainer",
+          "when": "resourceExtname == .py || resourceExtname == .sh",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "UofT ASIC Workbench",
+      "properties": {
+        "uoftasic.runtime": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "container",
+            "docker",
+            "podman"
+          ],
+          "enumDescriptions": [
+            "Auto-detect available OCI runtime (Apple container, Docker, or Podman)",
+            "Apple container runtime (macOS 26+ on Apple silicon)",
+            "Docker Desktop or Docker Engine",
+            "Podman"
+          ],
+          "default": "auto",
+          "description": "Container runtime backend used to launch IIC-OSIC-TOOLS."
+        },
+        "uoftasic.image": {
+          "type": "string",
+          "default": "hpretl/iic-osic-tools",
+          "description": "OCI image repository for the EDA toolchain."
+        },
+        "uoftasic.imageTag": {
+          "type": "string",
+          "default": "",
+          "description": "OCI image tag override. Leave empty to read IMAGE_TAG from pdk/volare.lock (defaults to 2026.08)."
+        },
+        "uoftasic.containerName": {
+          "type": "string",
+          "default": "asic-edu-osic",
+          "description": "Name of the EDA container instance."
+        },
+        "uoftasic.defaultPdk": {
+          "type": "string",
+          "default": "sky130A",
+          "enum": [
+            "sky130A",
+            "ihp-sg13g2",
+            "ihp-sg13cmos5l",
+            "gf180mcuD",
+            "sky130B"
+          ],
+          "description": "Default open PDK activated for terminals and EDA tools."
+        },
+        "uoftasic.vncPassword": {
+          "type": "string",
+          "default": "abc123",
+          "description": "VNC password configured for the container desktop."
+        },
+        "uoftasic.hostPort": {
+          "type": "number",
+          "default": 0,
+          "description": "Host loopback port for noVNC. Set to 0 to automatically choose a free port (preferring 8080)."
+        },
+        "uoftasic.vncResolution": {
+          "type": "string",
+          "default": "1280x800",
+          "description": "Initial desktop geometry (WxH) passed to the container VNC server."
+        },
+        "uoftasic.resizeMode": {
+          "type": "string",
+          "enum": [
+            "remote",
+            "scale",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Live resize desktop resolution to match the VS Code editor pane (recommended)",
+            "Scale fixed desktop resolution to fit the pane",
+            "Native 1:1 pixels with scrollbars"
+          ],
+          "default": "remote",
+          "description": "How the embedded EDA Desktop fits the VS Code Webview pane."
+        },
+        "uoftasic.clipboardAutoSync": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically sync clipboard text bidirectionally between host VS Code and the EDA desktop."
+        },
+        "uoftasic.macCmdToCtrl": {
+          "type": "boolean",
+          "default": true,
+          "description": "On macOS, map common Command shortcuts (Cmd+C/V/X/Z/A/S) to Control inside the EDA desktop and suppress stray Super key presses."
+        },
+        "uoftasic.appleMemory": {
+          "type": "string",
+          "default": "",
+          "description": "Memory limit for Apple container VM (e.g. '8g'). Leave empty to auto-size (half host RAM, 4g-16g)."
+        },
+        "uoftasic.appleCpus": {
+          "type": "number",
+          "default": 0,
+          "description": "CPU count for Apple container VM. Set to 0 to auto-size (host CPUs minus 2, minimum 2)."
+        },
+        "uoftasic.preferHostSurfer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open .vcd/.fst/.ghw waveforms using the Surfer VS Code extension on the host when installed, falling back to container Surfer."
+        },
+        "uoftasic.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically start the workbench container when opening a UofT ASIC workspace."
+        },
+        "uoftasic.checkLineEndings": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check shell and EDA config files (.sh, .designinit, xschemrc, .magicrc) for Windows CRLF line endings."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
+    "test:unit": "vitest run",
+    "test:integration": "npm run build && tsc && tsx test/integration/runTest.ts",
+    "test:e2e": "npm run build && vitest run --config vitest.e2e.config.ts",
+    "package": "node esbuild.mjs --production && vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "@novnc/novnc": "^1.6.0"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.93.0",
+    "@vscode/test-electron": "^2.4.1",
+    "@vscode/vsce": "^3.2.2",
+    "esbuild": "^0.24.2",
+    "glob": "^11.0.0",
+    "mocha": "^10.8.2",
+    "playwright": "^1.50.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
