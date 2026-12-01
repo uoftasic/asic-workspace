@@ -392,8 +392,15 @@ export class ContainerManager extends EventEmitter {
   private discoverLocalPdks(): string[] {
     const pdkRoot = process.env.PDK_ROOT || '/foss/pdks';
     try {
-      const entries = fs.readdirSync(pdkRoot, { withFileTypes: true });
-      const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name);
+      // In IIC-OSIC-TOOLS 2026.08, sky130A and gf180mcuD are symlinks into
+      // ciel/, so follow links: a Dirent for a symlink isn't a directory.
+      const dirs = fs.readdirSync(pdkRoot).filter((name) => {
+        try {
+          return fs.statSync(path.join(pdkRoot, name)).isDirectory();
+        } catch {
+          return false;
+        }
+      });
       return parseDiscoveredPdks(dirs.join('\n'));
     } catch {
       return [];

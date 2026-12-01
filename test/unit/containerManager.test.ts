@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../src/config';
 import { ContainerManager } from '../../src/containerManager';
@@ -155,6 +158,32 @@ describe('ContainerManager', () => {
     await mgr.refresh();
     expect(local.filter((c) => c === 'vncconfig -display :1 -set SendPrimary=0')).toHaveLength(1);
     mgr.dispose();
+  });
+
+  it('in a container, lists PDK folders that are symlinks, as sky130A is in 2026.08', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uoftasic-pdks-'));
+    const saved = process.env.PDK_ROOT;
+    try {
+      fs.mkdirSync(path.join(root, 'ciel', 'sky130', 'sky130A'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'ihp-sg13g2'));
+      fs.symlinkSync(path.join('ciel', 'sky130', 'sky130A'), path.join(root, 'sky130A'));
+      fs.writeFileSync(path.join(root, 'versions.txt'), '');
+      process.env.PDK_ROOT = root;
+      const mgr = new ContainerManager(DEFAULT_SETTINGS, '/foss/designs', {
+        runner: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }) },
+        inContainerOverride: true,
+        checkHttpReady: async () => false,
+        healthIntervalMs: 0,
+        inContainerPollMs: 0,
+      });
+      const st = await mgr.refresh();
+      expect(st.availablePdks).toEqual(['sky130A', 'ihp-sg13g2']);
+      mgr.dispose();
+    } finally {
+      if (saved === undefined) delete process.env.PDK_ROOT;
+      else process.env.PDK_ROOT = saved;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('in a Dev Container, keeps looking for the desktop until noVNC answers', async () => {
