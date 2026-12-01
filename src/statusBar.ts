@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { ContainerManager } from './containerManager';
+import { PDK_SWITCH_SCOPE } from './pdk';
 import type { WorkbenchStatus } from './types';
 
 export class WorkbenchStatusBar implements vscode.Disposable {
@@ -65,7 +66,7 @@ export class WorkbenchStatusBar implements vscode.Disposable {
       md.appendMarkdown(`- Runtime: \`${status.runtime}\`\n`);
     }
     md.appendMarkdown(`- Image: \`${status.imageRef}\`\n`);
-    md.appendMarkdown(`- Active PDK: \`${status.activePdk}\`\n`);
+    md.appendMarkdown(`- Active PDK: \`${status.activePdk}\`. ${PDK_SWITCH_SCOPE}\n`);
     if (status.noVncUrl) {
       md.appendMarkdown(`- Local noVNC URL: \`${status.noVncUrl}\`\n`);
     }

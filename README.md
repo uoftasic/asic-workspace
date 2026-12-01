@@ -19,7 +19,8 @@ Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain di
   - **Attach to existing containers:** Automatically detects an already-running `asic-edu-osic` container (including ones launched via `start_vnc.sh` / `start_vnc_apple.sh`) and warns clearly on workspace mount mismatches with options to attach, recreate, or launch an isolated per-folder container.
 - **All Open PDKs in IIC-OSIC-TOOLS (`2026.08` and beyond):**
   - Supports **SKY130A** (UofT ASIC default), **IHP SG13G2**, **IHP SG13CMOS5L**, and **GF180MCU D** (plus dynamic discovery of any additional PDKs under `/foss/pdks`).
-  - Automatically wires `PDK`, `PDKPATH`, `STD_CELL_LIBRARY`, `SPICE_USERINIT_DIR`, `KLAYOUT_PATH` (preserving `klayout-magic-pcells`), `KMP_PDKS`, `XSCHEMRC`, and KLayout's initial technology for the active PDK.
+  - **Switch Active PDK** sets the PDK of new **ASIC Shell** terminals (the **UofT ASIC Container Shell** profile) and of XSchem, KLayout and Magic when you start them from VS Code. It doesn't reach the EDA desktop's own terminal or its icons; in a `uoftasic/workspace` clone those stay on sky130A, the PDK the courses use.
+  - In a `uoftasic/workspace` clone, the workspace's `common/.designinit` does the switch: the extension passes the PDK in the `ASIC_EDU_PDK` variable, and `.designinit` sets `PDK`, `PDKPATH`, `STD_CELL_LIBRARY`, `SPICE_USERINIT_DIR`, `KLAYOUT_PATH` (keeping `klayout-magic-pcells` on it), `KMP_PDKS` and `XSCHEMRC`. In other folders, and in clones whose `.designinit` doesn't read `ASIC_EDU_PDK` (`git pull` in the workspace updates it), the extension sets the same variables itself. In any folder, KLayout started from VS Code also gets the PDK's technology as its initial technology.
 - **Integrated Container Shell & Clickable Paths:**
   - Registers the **UofT ASIC Container Shell** terminal profile with `.designinit` and the active PDK pre-loaded.
   - Clicking `/foss/designs/...` paths in terminal output opens the exact local file (and line/column) in VS Code.
@@ -29,6 +30,7 @@ Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain di
 - **First-class `uoftasic/workspace` support + Generic ASIC Design Folders:**
   - Works in **any** ASIC design folder (mounted at `/foss/designs`).
   - In a `uoftasic/workspace` clone, automatically reads the pinned image tag from `pdk/volare.lock`, provides the **Course Modules (`mod` / `mod add`)** sidebar, structured **Smoke Test** checklist, UofT desktop launchers, and Windows CRLF -> LF line-ending detection & fixing.
+  - The **Smoke Test** runs the workspace's `scripts/smoke_test.sh` on sky130A, the PDK it checks, even when another PDK is active.
 - **Bundled Extension Pack & SPICE Highlighting:**
   - Ships built-in SPICE/ngspice netlist syntax highlighting (`.spice`, `.sp`, `.cir`, `.ckt`, `.net`) and bundles companion extensions for waveform viewing (`surfer-project.surfer`), Verilog/SystemVerilog (`mshr-h.VerilogHDL`), and Python (`ms-python.python`).
 

@@ -1,4 +1,4 @@
-import { CONTAINER_DESIGNS_DIR } from './config';
+import { CONTAINER_DESIGNS_DIR, DEFAULT_PDK } from './config';
 import type { ContainerManager } from './containerManager';
 import { buildPdkInitSnippet } from './pdk';
 import type { SmokeCheckItem, SmokeTestReport } from './types';
@@ -81,26 +81,26 @@ export async function runSmokeTest(
   onOutput?: (line: string) => void
 ): Promise<SmokeTestReport> {
   const status = manager.getStatus();
-  const init = buildPdkInitSnippet(status.activePdk, {
+  const isWorkspace = status.workspaceKind === 'uoftasic';
+  // smoke_test.sh checks sky130A, the PDK the courses use, and warns when the
+  // shell that runs it is on another PDK. So its shell starts on sky130A
+  // whatever PDK the terminals use; a generic folder checks the active PDK.
+  const init = buildPdkInitSnippet(isWorkspace ? DEFAULT_PDK : status.activePdk, {
     designsDir: CONTAINER_DESIGNS_DIR,
     quiet: true,
   });
 
-  const script =
-    status.workspaceKind === 'uoftasic'
-      ? [
-          init,
-          `bash ${CONTAINER_DESIGNS_DIR}/scripts/smoke_test.sh`,
-        ].join('\n')
-      : [
-          init,
-          'fail=0',
-          'for t in ngspice xschem magic netgen yosys klayout verilator surfer; do',
-          '  if command -v "$t" >/dev/null 2>&1; then echo "OK  $t"; else echo "FAIL  $t not found"; fail=1; fi',
-          'done',
-          'if [ -d "${PDKPATH:-}" ]; then echo "OK  PDK ${PDK} at ${PDKPATH}"; else echo "FAIL  PDK ${PDK:-unset} not found"; fail=1; fi',
-          'if [ "$fail" -eq 0 ]; then echo "=== All checks passed ==="; else echo "=== Some checks failed ==="; exit 1; fi',
-        ].join('\n');
+  const script = isWorkspace
+    ? [init, `bash ${CONTAINER_DESIGNS_DIR}/scripts/smoke_test.sh`].join('\n')
+    : [
+        init,
+        'fail=0',
+        'for t in ngspice xschem magic netgen yosys klayout verilator surfer; do',
+        '  if command -v "$t" >/dev/null 2>&1; then echo "OK  $t"; else echo "FAIL  $t not found"; fail=1; fi',
+        'done',
+        'if [ -d "${PDKPATH:-}" ]; then echo "OK  PDK ${PDK} at ${PDKPATH}"; else echo "FAIL  PDK ${PDK:-unset} not found"; fail=1; fi',
+        'if [ "$fail" -eq 0 ]; then echo "=== All checks passed ==="; else echo "=== Some checks failed ==="; exit 1; fi',
+      ].join('\n');
 
   const res = await manager.execInContainer(['bash', '-lc', script], {
     timeoutMs: 90000,

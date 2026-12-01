@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { ClipboardBridge } from './clipboardBridge';
 import type { ContainerManager } from './containerManager';
+import { PDK_SWITCH_SCOPE } from './pdk';
 import type {
   DesktopResizeMode,
   HostToWebviewMessage,
@@ -346,7 +347,7 @@ export class DesktopPanelManager implements vscode.Disposable {
           <span id="status-dot" class="status-dot disconnected"></span>
           <span id="status-text">Waiting</span>
         </span>
-        <span id="pdk-badge" class="badge">PDK: ${status.activePdk}</span>
+        <span id="pdk-badge" class="badge" title="${PDK_SWITCH_SCOPE}">PDK: ${status.activePdk}</span>
         <button class="tb-btn" data-launch="xschem" title="Launch XSchem schematic editor">XSchem</button>
         <button class="tb-btn" data-launch="klayout" title="Launch KLayout GDS viewer/editor">KLayout</button>
         <button class="tb-btn" data-launch="magic" title="Launch Magic layout editor">Magic</button>

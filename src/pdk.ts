@@ -65,6 +65,15 @@ export const KNOWN_PDKS: Record<string, PdkDefinition> = {
   },
 };
 
+/**
+ * Tooltip text for the places that show the active PDK, saying which shells
+ * it reaches. The extension puts the PDK into the shells it starts. The
+ * desktop's terminal and icons start their own shells, which load sky130A,
+ * the PDK the courses use, in a uoftasic/workspace clone.
+ */
+export const PDK_SWITCH_SCOPE =
+  "Used by ASIC Shell terminals and by tools started from VS Code. The EDA desktop's own terminal and icons don't use it.";
+
 export const DEFAULT_2026_08_PDKS = [
   'sky130A',
   'ihp-sg13g2',
@@ -121,10 +130,20 @@ export function parseDiscoveredPdks(rawOutput: string): string[] {
 }
 
 /**
- * Build a POSIX bash initialization snippet that cleanly loads workspace `.designinit` (when present),
- * switches to the requested PDK using `sak-pdk-script.sh` safely under `set -eu`, preserves
- * `klayout-magic-pcells` on `KLAYOUT_PATH`, sets `KMP_PDKS` & `XSCHEMRC`, and suppresses Qt GNOME
- * D-Bus portal log noise.
+ * Build the bash lines that put a container shell on `pdkId`. Terminals, tool
+ * launches and the smoke test all start with these lines.
+ *
+ * In a uoftasic/workspace clone, `common/.designinit` loads the PDK named in
+ * `ASIC_EDU_PDK`, so these lines export that variable and source the file. The
+ * variable stays exported, so when an interactive shell sources `.designinit`
+ * again through `~/.bashrc`, it loads the same PDK.
+ *
+ * The extension's own switch runs instead when the folder has no
+ * `common/.designinit` (a generic design folder), or when sourcing it left
+ * `PDK` on another PDK although `$PDK_ROOT/<pdk>` exists, as in a clone from
+ * before `ASIC_EDU_PDK`, whose `.designinit` always loads sky130A. When the PDK
+ * isn't in the image at all, `.designinit` has already warned and loaded
+ * sky130A, and the shell stays on sky130A.
  */
 export function buildPdkInitSnippet(
   pdkId: string,
@@ -135,39 +154,57 @@ export function buildPdkInitSnippet(
 ): string {
   const pdk = getPdkDefinition(pdkId);
   const designsDir = options?.designsDir || CONTAINER_DESIGNS_DIR;
-  const qDesigns = shellQuote(designsDir);
   const qPdk = shellQuote(pdk.id);
-  const qStdCell = shellQuote(pdk.stdCellLibrary);
+  const qDesignInit = shellQuote(`${designsDir}/common/.designinit`);
+  const pdkDir = `"\${PDK_ROOT:-/foss/pdks}/"${qPdk}`;
   const redir = options?.quiet ? ' >/dev/null 2>&1' : '';
 
   const lines: string[] = [
-    `export DESIGNS=${qDesigns}`,
-    `if [ -f "${designsDir}/common/.designinit" ]; then . "${designsDir}/common/.designinit"${redir}; fi`,
-    `if command -v sak-pdk-script.sh >/dev/null 2>&1 && [ -d "\${PDK_ROOT:-/foss/pdks}/${pdk.id}" ]; then`,
-    `  _wb_flags=$-; set +eu; . sak-pdk-script.sh ${qPdk} >/dev/null 2>&1 || true; case "$_wb_flags" in *e*) set -e ;; esac; case "$_wb_flags" in *u*) set -u ;; esac; unset _wb_flags`,
-    `fi`,
-    `export PDK=${qPdk}`,
-    `export PDK_ROOT="\${PDK_ROOT:-/foss/pdks}"`,
-    `export PDKPATH="\${PDK_ROOT}/${pdk.id}"`,
+    `export DESIGNS=${shellQuote(designsDir)}`,
+    `export ASIC_EDU_PDK=${qPdk}`,
+    `if [ -f ${qDesignInit} ]; then . ${qDesignInit}${redir}; fi`,
+    `if [ ! -f ${qDesignInit} ] || { [ "\${PDK:-}" != ${qPdk} ] && [ -d ${pdkDir} ]; }; then`,
+    ...buildPdkSwitchLines(pdk, designsDir).map((line) => `  ${line}`),
+    'fi',
   ];
-
-  if (pdk.stdCellLibrary) {
-    lines.push(`export STD_CELL_LIBRARY=${qStdCell}`);
-  }
-  if (pdk.gfPdkOption) {
-    lines.push(`export GF_PDK_OPTION=${shellQuote(pdk.gfPdkOption)}`);
-  }
-
-  // Re-append workspace klayout salt packages AFTER sak-pdk-script.sh (which overwrites KLAYOUT_PATH)
-  lines.push(
-    `if [ -d "${designsDir}/klayout" ]; then case ":\${KLAYOUT_PATH:-}:" in *":${designsDir}/klayout:"*) ;; *) export KLAYOUT_PATH="\${KLAYOUT_PATH:+\${KLAYOUT_PATH}:}${designsDir}/klayout" ;; esac; fi`,
-    `export KMP_PDKS=${qPdk}`,
-    `export KMP_CACHE_DIR="${designsDir}/.cache/klayout-magic-pcells"`,
-    `export KMP_DRC_MODE="\${KMP_DRC_MODE:-flat}"`,
-    // XSCHEMRC: use workspace's common/xschemrc when present (uses $PDK_ROOT/$PDK dynamically!) else PDK's own xschemrc
-    `if [ -f "${designsDir}/common/xschemrc" ]; then export XSCHEMRC="${designsDir}/common/xschemrc"; elif [ -f "\${PDKPATH}/libs.tech/xschem/xschemrc" ]; then export XSCHEMRC="\${PDKPATH}/libs.tech/xschem/xschemrc"; fi`,
-    `case ";\${QT_LOGGING_RULES:-};" in *";qt.qpa.theme.gnome=false;"*) ;; *) export QT_LOGGING_RULES="\${QT_LOGGING_RULES:+\${QT_LOGGING_RULES};}qt.qpa.theme.gnome=false" ;; esac`
-  );
-
   return lines.join('\n');
+}
+
+/**
+ * The extension's own PDK switch, for folders without a `common/.designinit`
+ * or with one that doesn't read `ASIC_EDU_PDK`. It sources `sak-pdk-script.sh`
+ * with `-e` and `-u` cleared (its last lines test unset variables), then sets
+ * the variables that `.designinit` sets. It appends the workspace's `klayout/`
+ * folder to `KLAYOUT_PATH` after the switch, because the switch replaces
+ * `KLAYOUT_PATH`.
+ */
+function buildPdkSwitchLines(pdk: PdkDefinition, designsDir: string): string[] {
+  const qPdk = shellQuote(pdk.id);
+  const pdkDir = `"\${PDK_ROOT:-/foss/pdks}/"${qPdk}`;
+  const qKlayoutDir = shellQuote(`${designsDir}/klayout`);
+
+  return [
+    `if command -v sak-pdk-script.sh >/dev/null 2>&1 && [ -d ${pdkDir} ]; then`,
+    `  _wb_flags=$-; set +eu; . sak-pdk-script.sh ${qPdk} >/dev/null 2>&1 || true; case "$_wb_flags" in *e*) set -e ;; esac; case "$_wb_flags" in *u*) set -u ;; esac; unset _wb_flags`,
+    'fi',
+    `export PDK=${qPdk}`,
+    'export PDK_ROOT="\${PDK_ROOT:-/foss/pdks}"',
+    `export PDKPATH="\${PDK_ROOT}/"${qPdk}`,
+    pdk.stdCellLibrary
+      ? `export STD_CELL_LIBRARY=${shellQuote(pdk.stdCellLibrary)}`
+      : 'unset STD_CELL_LIBRARY',
+    pdk.gfPdkOption
+      ? `export GF_PDK_OPTION=${shellQuote(pdk.gfPdkOption)}`
+      : 'unset GF_PDK_OPTION',
+    `if [ -d ${qKlayoutDir} ]; then case ":\${KLAYOUT_PATH:-}:" in *:${qKlayoutDir}:*) ;; *) export KLAYOUT_PATH="\${KLAYOUT_PATH:+\${KLAYOUT_PATH}:}"${qKlayoutDir} ;; esac; fi`,
+    // klayout-magic-pcells logs an error for a KMP_PDKS name it doesn't support;
+    // unset, it registers every supported PDK in the image.
+    pdk.supportsKlayoutMagicPcells ? `export KMP_PDKS=${qPdk}` : 'unset KMP_PDKS',
+    `export KMP_CACHE_DIR=${shellQuote(`${designsDir}/.cache/klayout-magic-pcells`)}`,
+    'export KMP_DRC_MODE="\${KMP_DRC_MODE:-flat}"',
+    // An older workspace's common/xschemrc found none of the PDK's symbols, so
+    // use the PDK's own xschemrc here.
+    'if [ -f "\${PDKPATH}/libs.tech/xschem/xschemrc" ]; then export XSCHEMRC="\${PDKPATH}/libs.tech/xschem/xschemrc"; else unset XSCHEMRC; fi',
+    'case ";\${QT_LOGGING_RULES:-};" in *";qt.qpa.theme.gnome=false;"*) ;; *) export QT_LOGGING_RULES="\${QT_LOGGING_RULES:+\${QT_LOGGING_RULES};}qt.qpa.theme.gnome=false" ;; esac',
+  ];
 }

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { ContainerManager } from './containerManager';
 import { listInstalledModules } from './modulesManager';
-import { getPdkDefinition } from './pdk';
+import { getPdkDefinition, PDK_SWITCH_SCOPE } from './pdk';
 import type { CourseModule, SmokeTestReport } from './types';
 
 class WorkbenchNode extends vscode.TreeItem {
@@ -285,15 +285,18 @@ export class ToolsAndPdkTreeProvider
       );
     });
 
+    const activeNode = new WorkbenchNode(
+      `Active PDK: ${s.activePdk}`,
+      activeDef.stdCellLibrary || activeDef.foundry,
+      new vscode.ThemeIcon('layers'),
+      undefined,
+      vscode.TreeItemCollapsibleState.Expanded,
+      pdkChildren
+    );
+    activeNode.tooltip = PDK_SWITCH_SCOPE;
+
     return [
-      new WorkbenchNode(
-        `Active PDK: ${s.activePdk}`,
-        activeDef.stdCellLibrary || activeDef.foundry,
-        new vscode.ThemeIcon('layers'),
-        undefined,
-        vscode.TreeItemCollapsibleState.Expanded,
-        pdkChildren
-      ),
+      activeNode,
       new WorkbenchNode(
         'XSchem',
         'Schematic capture & SPICE netlist',

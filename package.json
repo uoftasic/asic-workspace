@@ -425,7 +425,7 @@
             "gf180mcuD",
             "sky130B"
           ],
-          "description": "Default open PDK activated for terminals and EDA tools."
+          "description": "PDK for ASIC Shell terminals and for the tools started from VS Code (XSchem, KLayout, Magic). The EDA desktop's own terminal and icons don't use this setting; in a UofT ASIC workspace they stay on sky130A."
         },
         "uoftasic.vncPassword": {
           "type": "string",

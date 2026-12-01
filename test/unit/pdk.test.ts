@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildPdkInitSnippet,
   DEFAULT_2026_08_PDKS,
@@ -62,8 +66,19 @@ versions.txt
     ]);
   });
 
-  it('builds safe PDK init snippet preserving set -eu and re-appending klayout-magic-pcells path', () => {
+  it('hands the PDK to common/.designinit through ASIC_EDU_PDK and keeps its own switch as a fallback', () => {
     const snippet = buildPdkInitSnippet('gf180mcuD', { quiet: true });
+    const lines = snippet.split('\n');
+    expect(lines[0]).toBe("export DESIGNS='/foss/designs'");
+    expect(lines[1]).toBe("export ASIC_EDU_PDK='gf180mcuD'");
+    expect(lines[2]).toBe(
+      "if [ -f '/foss/designs/common/.designinit' ]; then . '/foss/designs/common/.designinit' >/dev/null 2>&1; fi"
+    );
+    // The fallback runs without .designinit, or when .designinit left another PDK
+    // although the requested one exists in the image.
+    expect(lines[3]).toBe(
+      `if [ ! -f '/foss/designs/common/.designinit' ] || { [ "\${PDK:-}" != 'gf180mcuD' ] && [ -d "\${PDK_ROOT:-/foss/pdks}/"'gf180mcuD' ]; }; then`
+    );
     expect(snippet).toContain('sak-pdk-script.sh');
     expect(snippet).toContain('set +eu');
     expect(snippet).toContain("export PDK='gf180mcuD'");
@@ -75,5 +90,100 @@ versions.txt
       snippet.indexOf('sak-pdk-script.sh')
     );
     expect(snippet).toContain('qt.qpa.theme.gnome=false');
+  });
+
+  it('unsets variables the fallback cannot fill for PDKs the tables do not know', () => {
+    const sky130b = buildPdkInitSnippet('sky130B');
+    expect(sky130b).toContain('unset KMP_PDKS');
+    expect(sky130b).toContain('unset GF_PDK_OPTION');
+    const custom = buildPdkInitSnippet("odd'pdk");
+    expect(custom).toContain('unset STD_CELL_LIBRARY');
+    expect(custom).toContain("export ASIC_EDU_PDK='odd'\\''pdk'");
+    expect(custom).not.toContain("odd'pdk");
+  });
+
+  describe.skipIf(process.platform === 'win32')('running the snippet in bash', () => {
+    const tmpDirs: string[] = [];
+    afterEach(() => {
+      while (tmpDirs.length > 0) {
+        fs.rmSync(tmpDirs.pop()!, { recursive: true, force: true });
+      }
+    });
+
+    // A stand-in for the image and a workspace: PDK folders under PDK_ROOT,
+    // and a common/.designinit that either reads ASIC_EDU_PDK or, like a clone
+    // from before it existed, always loads sky130A. No sak-pdk-script.sh.
+    function run(
+      pdk: string,
+      designinit: 'new' | 'old' | 'none'
+    ): Record<string, string> {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uoftasic-pdk-'));
+      tmpDirs.push(root);
+      const pdkRoot = path.join(root, 'pdks');
+      for (const p of ['sky130A', 'ihp-sg13g2']) {
+        fs.mkdirSync(path.join(pdkRoot, p, 'libs.tech'), { recursive: true });
+      }
+      const designs = path.join(root, 'designs');
+      fs.mkdirSync(path.join(designs, 'common'), { recursive: true });
+      fs.mkdirSync(path.join(designs, 'klayout'));
+      if (designinit !== 'none') {
+        const pick =
+          designinit === 'new'
+            ? 'p=sky130A; if [ -n "${ASIC_EDU_PDK:-}" ] && [ -d "$PDK_ROOT/$ASIC_EDU_PDK" ]; then p=$ASIC_EDU_PDK; fi'
+            : 'p=sky130A';
+        fs.writeFileSync(
+          path.join(designs, 'common', '.designinit'),
+          `${pick}\nexport PDK=$p PDKPATH="$PDK_ROOT/$p" FROM_DESIGNINIT=1\n`
+        );
+      }
+      const script = [
+        'set -euo pipefail',
+        buildPdkInitSnippet(pdk, { designsDir: designs, quiet: true }),
+        'for v in PDK PDKPATH ASIC_EDU_PDK KMP_PDKS FROM_DESIGNINIT; do echo "$v=${!v:-}"; done',
+      ].join('\n');
+      const out = execFileSync('bash', ['-c', script], {
+        env: { PATH: process.env.PATH, PDK_ROOT: pdkRoot },
+        encoding: 'utf8',
+      });
+      const vars: Record<string, string> = {};
+      for (const line of out.trim().split('\n')) {
+        const eq = line.indexOf('=');
+        vars[line.slice(0, eq)] = line.slice(eq + 1).replace(pdkRoot, '$PDK_ROOT');
+      }
+      return vars;
+    }
+
+    it('leaves the switch to a .designinit that reads ASIC_EDU_PDK', () => {
+      expect(run('ihp-sg13g2', 'new')).toEqual({
+        PDK: 'ihp-sg13g2',
+        PDKPATH: '$PDK_ROOT/ihp-sg13g2',
+        ASIC_EDU_PDK: 'ihp-sg13g2',
+        KMP_PDKS: '',
+        FROM_DESIGNINIT: '1',
+      });
+    });
+
+    it('switches itself after an older .designinit that loaded sky130A', () => {
+      expect(run('ihp-sg13g2', 'old')).toMatchObject({
+        PDK: 'ihp-sg13g2',
+        PDKPATH: '$PDK_ROOT/ihp-sg13g2',
+        KMP_PDKS: 'ihp-sg13g2',
+      });
+      // sky130A needs no fallback after either .designinit.
+      expect(run('sky130A', 'old')).toMatchObject({ PDK: 'sky130A', KMP_PDKS: '' });
+    });
+
+    it('switches itself in a folder with no common/.designinit', () => {
+      expect(run('ihp-sg13g2', 'none')).toMatchObject({
+        PDK: 'ihp-sg13g2',
+        KMP_PDKS: 'ihp-sg13g2',
+        FROM_DESIGNINIT: '',
+      });
+    });
+
+    it('keeps the sky130A that .designinit loaded when the PDK is not in the image', () => {
+      expect(run('gf180mcuD', 'new')).toMatchObject({ PDK: 'sky130A', KMP_PDKS: '' });
+      expect(run('gf180mcuD', 'old')).toMatchObject({ PDK: 'sky130A', KMP_PDKS: '' });
+    });
   });
 });

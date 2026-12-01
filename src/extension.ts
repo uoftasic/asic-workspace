@@ -336,7 +336,9 @@ export async function activate(
             };
           });
           const sel = await vscode.window.showQuickPick(picks, {
-            placeHolder: 'Select active open PDK for terminals and EDA tools',
+            title: 'Switch Active PDK',
+            placeHolder:
+              "PDK for ASIC Shell terminals and tools started from VS Code, not the EDA desktop's own terminal or icons",
           });
           chosen = sel?.label;
         }
@@ -348,7 +350,7 @@ export async function activate(
           log(`Switched active PDK to ${chosen}`);
           desktopPanel.notifyToast(`Active PDK: ${chosen}`);
           void vscode.window.showInformationMessage(
-            `Active PDK set to ${chosen}. New container shells and EDA tool launches will use ${chosen}.`
+            `New ASIC Shell terminals and XSchem, KLayout and Magic started from VS Code will use ${chosen}. The EDA desktop's own terminal and icons stay on their PDK (sky130A in a UofT ASIC workspace).`
           );
         }
       }
