@@ -3,11 +3,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  ADD_MODULE_SCRIPT,
   addCourseModule,
-  isValidModuleName,
+  type ContainerExec,
   listInstalledModules,
 } from '../../src/modulesManager';
-import type { CommandRunner, ExecOptions, ExecResult } from '../../src/runtimes/execUtil';
 import { parseSmokeTestOutput } from '../../src/smokeTest';
 
 const tmpDirs: string[] = [];
@@ -19,15 +19,6 @@ afterEach(() => {
 });
 
 describe('modulesManager', () => {
-  it('validates course module names identically to add_module.sh', () => {
-    expect(isValidModuleName('ad101')).toBe(true);
-    expect(isValidModuleName('ad104-k')).toBe(true);
-    expect(isValidModuleName('ic101_setup')).toBe(true);
-    expect(isValidModuleName('../escape')).toBe(false);
-    expect(isValidModuleName('bad name')).toBe(false);
-    expect(isValidModuleName('')).toBe(false);
-  });
-
   it('lists module directories and ignores README.md / dotfiles', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uoftasic-mod-'));
     tmpDirs.push(dir);
@@ -42,39 +33,54 @@ describe('modulesManager', () => {
     expect(mods[0].containerPath).toBe('/foss/designs/modules/ad101');
   });
 
-  it('clones valid course modules with GIT_TERMINAL_PROMPT=0 and cleans up partial dirs on failure', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uoftasic-mod-'));
-    tmpDirs.push(dir);
-
-    let capturedEnv: NodeJS.ProcessEnv | undefined;
-    const okRunner: CommandRunner = {
-      async exec(_cmd: string, args: string[], opts?: ExecOptions): Promise<ExecResult> {
-        capturedEnv = opts?.env;
-        fs.mkdirSync(args[2], { recursive: true });
-        fs.writeFileSync(path.join(args[2], 'README.md'), '# ad101');
-        return { exitCode: 0, stdout: '', stderr: '' };
-      },
+  it('runs add_module.sh in the container with the name as its own argument', async () => {
+    const calls: string[][] = [];
+    const lines: string[] = [];
+    const okExec: ContainerExec = async (command, options) => {
+      calls.push(command);
+      options?.onStderrLine?.("Cloning into '/foss/designs/modules/ad104-k'...");
+      options?.onStdoutLine?.('OK  module ready: /foss/designs/modules/ad104-k');
+      return { exitCode: 0, stdout: '', stderr: '' };
     };
 
-    const mod = await addCourseModule(dir, 'ad101', okRunner);
-    expect(mod.name).toBe('ad101');
-    expect(mod.hasReadme).toBe(true);
-    expect(capturedEnv?.GIT_TERMINAL_PROMPT).toBe('0');
+    const name = await addCourseModule(okExec, '  ad104-k ', (l) => lines.push(l));
+    expect(name).toBe('ad104-k');
+    expect(ADD_MODULE_SCRIPT).toBe('/foss/designs/scripts/add_module.sh');
+    expect(calls).toEqual([
+      ['env', 'GIT_TERMINAL_PROMPT=0', 'bash', '/foss/designs/scripts/add_module.sh', 'ad104-k'],
+    ]);
+    expect(lines).toEqual([
+      "Cloning into '/foss/designs/modules/ad104-k'...",
+      'OK  module ready: /foss/designs/modules/ad104-k',
+    ]);
 
-    // Duplicate module rejected
-    await expect(addCourseModule(dir, 'ad101', okRunner)).rejects.toThrow(/already exists/i);
-
-    // Failed clone cleans up partial target directory
-    const failRunner: CommandRunner = {
-      async exec(_cmd: string, args: string[]): Promise<ExecResult> {
-        fs.mkdirSync(args[2], { recursive: true });
-        return { exitCode: 128, stdout: '', stderr: 'Repository not found' };
-      },
+    // A name with spaces or quotes is still one argument; add_module.sh rejects it.
+    const odd: string[][] = [];
+    const rejectExec: ContainerExec = async (command) => {
+      odd.push(command);
+      return {
+        exitCode: 1,
+        stdout: '',
+        stderr: "add_module: invalid module name: x'; rm -rf ~\n  expected something like: ad101, ic101_setup, dd103_rtl",
+      };
     };
-    await expect(addCourseModule(dir, 'nonexistent999', failRunner)).rejects.toThrow(
-      /Failed to clone/
+    await expect(addCourseModule(rejectExec, "x'; rm -rf ~")).rejects.toThrow(
+      "mod add x'; rm -rf ~ failed: add_module: invalid module name: x'; rm -rf ~."
     );
-    expect(fs.existsSync(path.join(dir, 'modules', 'nonexistent999'))).toBe(false);
+    expect(odd[0][4]).toBe("x'; rm -rf ~");
+    expect(odd[0]).toHaveLength(5);
+  });
+
+  it('reports a failed clone with the last line add_module.sh printed', async () => {
+    const failExec: ContainerExec = async () => ({
+      exitCode: 1,
+      stdout: 'Cloning https://github.com/uoftasic/nonexistent999.git',
+      stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled\nadd_module: clone failed for nonexistent999",
+    });
+    await expect(addCourseModule(failExec, 'nonexistent999')).rejects.toThrow(
+      'mod add nonexistent999 failed: add_module: clone failed for nonexistent999.'
+    );
+    await expect(addCourseModule(failExec, '   ')).rejects.toThrow(/Enter a course module name/);
   });
 });
 

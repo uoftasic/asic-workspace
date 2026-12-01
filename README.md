@@ -30,6 +30,7 @@ Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain di
 - **First-class `uoftasic/workspace` support + Generic ASIC Design Folders:**
   - Works in **any** ASIC design folder (mounted at `/foss/designs`).
   - In a `uoftasic/workspace` clone, automatically reads the pinned image tag from `pdk/volare.lock`, provides the **Course Modules (`mod` / `mod add`)** sidebar, structured **Smoke Test** checklist, UofT desktop launchers, and Windows CRLF -> LF line-ending detection & fixing.
+  - **Add Course Module** starts the container if it isn't running, runs the workspace's `scripts/add_module.sh` in it (the script that `mod add` runs) and shows the output in the **UofT ASIC Workbench** Output channel. The script clones the course repo with git in the container, so your laptop doesn't need git.
   - The **Smoke Test** runs the workspace's `scripts/smoke_test.sh` on sky130A, the PDK it checks, even when another PDK is active.
 - **Bundled Extension Pack & SPICE Highlighting:**
   - Ships built-in SPICE/ngspice netlist syntax highlighting (`.spice`, `.sp`, `.cir`, `.ckt`, `.net`) and bundles companion extensions for waveform viewing (`surfer-project.surfer`), Verilog/SystemVerilog (`mshr-h.VerilogHDL`), and Python (`ms-python.python`).

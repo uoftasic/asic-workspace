@@ -1,7 +1,9 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
   buildIsolatedContainerName,
+  CONTAINER_DESIGNS_DIR,
   normalizeSettings,
 } from './config';
 import {
@@ -546,6 +548,12 @@ export async function activate(
         void vscode.window.showWarningMessage('Open your workspace folder first.');
         return;
       }
+      if (!fs.existsSync(path.join(ws, 'scripts', 'add_module.sh'))) {
+        void vscode.window.showWarningMessage(
+          'Course modules need a clone of uoftasic/workspace. This folder has no scripts/add_module.sh.'
+        );
+        return;
+      }
       const installed = new Set(listInstalledModules(ws).map((m) => m.name));
       const picks: vscode.QuickPickItem[] = [
         ...UOFTASIC_COURSE_CATALOG.filter((c) => !installed.has(c.id)).map(
@@ -578,20 +586,43 @@ export async function activate(
         modName = input.trim();
       }
 
+      // add_module.sh runs in the container, so start or attach to it first.
+      if (!(await ensureWorkbenchRunning())) {
+        return;
+      }
+      const running = manager.getStatus();
+      if (running.mountMismatch) {
+        void vscode.window.showErrorMessage(
+          `The running container has ${running.mountedSource ?? 'another folder'} at ${CONTAINER_DESIGNS_DIR}, not this folder, so the module would be cloned there. Recreate the container for this folder, then add the module.`
+        );
+        return;
+      }
+
       try {
         output.show(true);
-        const mod = await vscode.window.withProgress(
+        log(`Running mod add ${modName} in the container...`);
+        const name = await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
             title: `Adding course module "${modName}"...`,
           },
           async () =>
-            addCourseModule(ws, modName, runner, (l) => output.appendLine(l))
+            addCourseModule(
+              (command, options) => manager.execInContainer(command, options),
+              modName,
+              (l) => output.appendLine(l)
+            )
         );
         modulesTree.refresh();
-        void vscode.window.showInformationMessage(
-          `Course module "${mod.name}" added at modules/${mod.name}.`
-        );
+        if (listInstalledModules(ws).some((m) => m.name === name)) {
+          void vscode.window.showInformationMessage(
+            `Course module "${name}" added at modules/${name}.`
+          );
+        } else {
+          void vscode.window.showWarningMessage(
+            `add_module.sh finished, but there is no modules/${name} folder. The UofT ASIC Workbench output shows what it printed.`
+          );
+        }
       } catch (err) {
         void vscode.window.showErrorMessage(
           err instanceof Error ? err.message : String(err)

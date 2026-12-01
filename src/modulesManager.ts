@@ -1,10 +1,10 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CONTAINER_DESIGNS_DIR } from './config';
-import { type CommandRunner, NodeCommandRunner } from './runtimes/execUtil';
+import type { ExecResult } from './runtimes/execUtil';
 import type { CourseModule } from './types';
 
-const MODULE_NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+export const ADD_MODULE_SCRIPT = `${CONTAINER_DESIGNS_DIR}/scripts/add_module.sh`;
 
 export interface CatalogCourse {
   id: string;
@@ -29,10 +29,6 @@ export const UOFTASIC_COURSE_CATALOG: CatalogCourse[] = [
   { id: 'ic102-d', title: 'IC102-D — Digital Tapeout Prep', track: 'Core' },
   { id: 'pcb101', title: 'PCB101 — PCB Design', track: 'PCB' },
 ];
-
-export function isValidModuleName(name: string): boolean {
-  return MODULE_NAME_REGEX.test(name.trim());
-}
 
 /**
  * List installed course modules under `<workspace>/modules/` matching `common/.designinit`'s `mod()`.
@@ -74,64 +70,51 @@ export function listInstalledModules(
   return modules;
 }
 
+export type ContainerExec = (
+  command: string[],
+  options?: {
+    timeoutMs?: number;
+    onStdoutLine?: (line: string) => void;
+    onStderrLine?: (line: string) => void;
+  }
+) => Promise<ExecResult>;
+
 /**
- * Clone a UofT ASIC course repo (`https://github.com/uoftasic/<name>.git`) into `modules/<name>`.
- * Mirrors `workspace/scripts/add_module.sh` validation and partial-clone cleanup.
+ * Add a course module the way `mod add <name>` does, by running the
+ * workspace's `scripts/add_module.sh` inside the container. The script clones
+ * `https://github.com/uoftasic/<name>.git` into `modules/<name>`, so the laptop
+ * needs no git. The name is passed as its own argument, so no shell quoting is
+ * involved, and the script checks it. `GIT_TERMINAL_PROMPT=0` makes git fail
+ * at once on a misspelled name instead of asking for a GitHub login.
  */
 export async function addCourseModule(
-  workspacePath: string,
+  exec: ContainerExec,
   rawName: string,
-  runner: CommandRunner = new NodeCommandRunner(),
   onOutput?: (line: string) => void
-): Promise<CourseModule> {
+): Promise<string> {
   const name = rawName.trim();
-  if (!isValidModuleName(name)) {
-    throw new Error(
-      `Invalid module name "${rawName}". Expected alphanumeric characters, hyphens, or underscores (e.g. ad101, dd103).`
-    );
+  if (!name) {
+    throw new Error('Enter a course module name, for example ad101.');
   }
-
-  const modulesDir = path.join(workspacePath, 'modules');
-  const target = path.join(modulesDir, name);
-  fs.mkdirSync(modulesDir, { recursive: true });
-
-  if (fs.existsSync(target)) {
-    const contents = fs.readdirSync(target);
-    if (contents.length === 0) {
-      fs.rmdirSync(target);
-    } else {
-      throw new Error(`Module "${name}" already exists at ${target}.`);
+  const res = await exec(
+    ['env', 'GIT_TERMINAL_PROMPT=0', 'bash', ADD_MODULE_SCRIPT, name],
+    {
+      timeoutMs: 300000,
+      onStdoutLine: onOutput,
+      onStderrLine: onOutput,
     }
-  }
-
-  const url = `https://github.com/uoftasic/${name}.git`;
-  onOutput?.(`Cloning ${url} into ${target}...`);
-
-  const res = await runner.exec('git', ['clone', url, target], {
-    env: {
-      ...process.env,
-      // Never block waiting for interactive GitHub username prompt on typos / unpublished repos
-      GIT_TERMINAL_PROMPT: '0',
-    },
-    onStdoutLine: onOutput,
-    onStderrLine: onOutput,
-    timeoutMs: 120000,
-  });
-
+  );
   if (res.exitCode !== 0) {
-    if (fs.existsSync(target)) {
-      fs.rmSync(target, { recursive: true, force: true });
-    }
+    // add_module.sh starts each of its own error lines with "add_module:".
+    const lines = `${res.stderr}\n${res.stdout}`
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const reason =
+      lines.filter((l) => l.startsWith('add_module:')).pop() ?? lines.pop();
     throw new Error(
-      `Failed to clone ${url}. Check the course name spelling or confirm the repo is published (${res.stderr.trim() || `exit ${res.exitCode}`}).`
+      `mod add ${name} failed${reason ? `: ${reason}` : ` (exit ${res.exitCode})`}. The UofT ASIC Workbench output has the whole log.`
     );
   }
-
-  return {
-    name,
-    hostPath: target,
-    containerPath: `${CONTAINER_DESIGNS_DIR}/modules/${name}`,
-    hasReadme: fs.existsSync(path.join(target, 'README.md')),
-    docsUrl: `https://uoftasic.com/${name}/`,
-  };
+  return name;
 }
