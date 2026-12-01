@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { ContainerManager } from './containerManager';
+import type { StartRoute } from './devContainer';
 import { PDK_SWITCH_SCOPE } from './pdk';
 import type { WorkbenchStatus } from './types';
 
@@ -7,12 +8,17 @@ export class WorkbenchStatusBar implements vscode.Disposable {
   private readonly item: vscode.StatusBarItem;
   private readonly listener: (status: WorkbenchStatus) => void;
 
-  constructor(private readonly manager: ContainerManager) {
+  constructor(
+    private readonly manager: ContainerManager,
+    private readonly getStartRoute: () => StartRoute
+  ) {
     this.item = vscode.window.createStatusBarItem(
       vscode.StatusBarAlignment.Left,
       100
     );
-    this.item.command = 'uoftasic.openDesktop';
+    // Starts the workbench if needed (in a folder with a Dev Container, by
+    // reopening the folder in it), then opens the EDA Desktop.
+    this.item.command = 'uoftasic.startWorkbench';
     this.listener = (status) => this.render(status);
     this.manager.on('status', this.listener);
     this.render(this.manager.getStatus());
@@ -62,10 +68,15 @@ export class WorkbenchStatusBar implements vscode.Disposable {
         break;
     }
 
-    if (status.runtime) {
-      md.appendMarkdown(`- Runtime: \`${status.runtime}\`\n`);
+    // Runtime and image describe the extension's own docker run, which isn't
+    // used inside the Dev Container or when the folder reopens in it.
+    const route = this.getStartRoute();
+    if (status.phase === 'running' || route === 'standalone') {
+      if (status.runtime) {
+        md.appendMarkdown(`- Runtime: \`${status.runtime}\`\n`);
+      }
+      md.appendMarkdown(`- Image: \`${status.imageRef}\`\n`);
     }
-    md.appendMarkdown(`- Image: \`${status.imageRef}\`\n`);
     md.appendMarkdown(`- Active PDK: \`${status.activePdk}\`. ${PDK_SWITCH_SCOPE}\n`);
     if (status.noVncUrl) {
       md.appendMarkdown(`- Local noVNC URL: \`${status.noVncUrl}\`\n`);
@@ -75,7 +86,17 @@ export class WorkbenchStatusBar implements vscode.Disposable {
         `\n$(warning) Running container is mounted to \`${status.mountedSource}\`.\n`
       );
     }
-    md.appendMarkdown(`\nClick to open the embedded EDA Desktop.`);
+    if (status.phase === 'running' || status.phase === 'in-container') {
+      md.appendMarkdown(`\nClick to open the embedded EDA Desktop.`);
+    } else if (route === 'reopen-in-container') {
+      md.appendMarkdown(`\nClick to reopen this folder in its Dev Container.`);
+    } else if (route === 'install-dev-containers') {
+      md.appendMarkdown(
+        `\nThis folder opens in a Dev Container. Click to install Dev Containers and reopen the folder in the container.`
+      );
+    } else {
+      md.appendMarkdown(`\nClick to start the workbench container and open the EDA Desktop.`);
+    }
     this.item.tooltip = md;
   }
 

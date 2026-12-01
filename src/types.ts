@@ -37,6 +37,7 @@ export interface WorkbenchSettings {
   preferHostSurfer: boolean;
   autoStart: boolean;
   checkLineEndings: boolean;
+  useDevContainer: boolean;
 }
 
 export interface RuntimeInfo {

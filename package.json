@@ -122,6 +122,12 @@
         "icon": "$(play)"
       },
       {
+        "command": "uoftasic.startWithoutDevContainer",
+        "title": "Start Workbench Container without Dev Containers",
+        "category": "UofT ASIC",
+        "icon": "$(play)"
+      },
+      {
         "command": "uoftasic.stopWorkbench",
         "title": "Stop Workbench Container",
         "category": "UofT ASIC",
@@ -273,6 +279,12 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "uoftasic.startWithoutDevContainer",
+          "when": "!uoftasic.inContainer"
+        }
+      ],
       "view/title": [
         {
           "command": "uoftasic.openDesktop",
@@ -288,6 +300,11 @@
           "command": "uoftasic.refresh",
           "when": "view == uoftasic.workbenchView",
           "group": "navigation@3"
+        },
+        {
+          "command": "uoftasic.startWithoutDevContainer",
+          "when": "view == uoftasic.workbenchView && !uoftasic.inContainer",
+          "group": "start@1"
         },
         {
           "command": "uoftasic.switchPdk",
@@ -484,10 +501,15 @@
           "default": true,
           "description": "Open .vcd/.fst/.ghw waveforms using the Surfer VS Code extension on the host when installed, falling back to container Surfer."
         },
+        "uoftasic.useDevContainer": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "In a folder with a Dev Container configuration (`.devcontainer/devcontainer.json`), as a `uoftasic/workspace` clone has, starting the workbench reopens the folder in that container with VS Code's Dev Containers extension. Turn this off to have the extension start the container itself with Docker or Podman instead, as **Start Workbench Container without Dev Containers** does. Folders without a Dev Container configuration always use Docker or Podman."
+        },
         "uoftasic.autoStart": {
           "type": "boolean",
           "default": false,
-          "description": "Automatically start the workbench container when opening a UofT ASIC workspace."
+          "description": "Automatically start the workbench container when opening a UofT ASIC workspace. Doesn't apply when the folder opens in a Dev Container (see uoftasic.useDevContainer)."
         },
         "uoftasic.checkLineEndings": {
           "type": "boolean",

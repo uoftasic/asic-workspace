@@ -11,6 +11,14 @@ import {
   type MountMismatchAction,
 } from './containerManager';
 import { DesktopPanelManager } from './desktopPanel';
+import {
+  canInstallDevContainers,
+  chooseStartRoute,
+  DEV_CONTAINERS_EXTENSION_ID,
+  findDevContainerConfig,
+  REOPEN_IN_CONTAINER_COMMAND,
+  type StartRoute,
+} from './devContainer';
 import { findCrlfFiles, fixCrlfInFiles } from './lineEndings';
 import {
   addCourseModule,
@@ -61,6 +69,7 @@ function readVsCodeSettings(): WorkbenchSettings {
     preferHostSurfer: cfg.get('preferHostSurfer'),
     autoStart: cfg.get('autoStart'),
     checkLineEndings: cfg.get('checkLineEndings'),
+    useDevContainer: cfg.get('useDevContainer'),
   });
 }
 
@@ -88,7 +97,7 @@ export async function activate(
   });
   context.subscriptions.push({ dispose: () => manager.dispose() });
 
-  const workbenchTree = new WorkbenchTreeProvider(manager);
+  const workbenchTree = new WorkbenchTreeProvider(manager, () => getStartRoute());
   const toolsTree = new ToolsAndPdkTreeProvider(manager);
   const modulesTree = new ModulesTreeProvider(manager);
 
@@ -144,9 +153,89 @@ export async function activate(
     return 'cancel';
   };
 
-  const ensureWorkbenchRunning = async (): Promise<boolean> => {
+  /** What starting the workbench does in this window; see devContainer.ts. */
+  const getStartRoute = (): StartRoute => {
     const status = manager.getStatus();
-    if (status.phase === 'running' || status.phase === 'in-container') {
+    return chooseStartRoute({
+      inContainer: status.inContainer,
+      remoteName: vscode.env.remoteName,
+      hasDevContainerConfig: Boolean(findDevContainerConfig(manager.getWorkspacePath())),
+      useDevContainer: manager.getSettings().useDevContainer,
+      containerRunning: status.phase === 'running',
+      devContainersInstalled: Boolean(
+        vscode.extensions.getExtension(DEV_CONTAINERS_EXTENSION_ID)
+      ),
+      devContainersInstallable: canInstallDevContainers(vscode.env.appName),
+    });
+  };
+
+  const reopenInContainer = async (): Promise<void> => {
+    log('Reopening the folder in its Dev Container...');
+    await vscode.commands.executeCommand(REOPEN_IN_CONTAINER_COMMAND);
+  };
+
+  /** Install Dev Containers, wait for VS Code to load it, then reopen in the container. */
+  const installDevContainersAndReopen = async (): Promise<void> => {
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Installing Dev Containers...',
+        },
+        async () => {
+          await vscode.commands.executeCommand(
+            'workbench.extensions.installExtension',
+            DEV_CONTAINERS_EXTENSION_ID
+          );
+          for (let i = 0; i < 60; i++) {
+            const commands = await vscode.commands.getCommands(true);
+            if (commands.includes(REOPEN_IN_CONTAINER_COMMAND)) {
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+        }
+      );
+    } catch (err) {
+      void vscode.window.showErrorMessage(
+        `Could not install Dev Containers: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return;
+    }
+    const commands = await vscode.commands.getCommands(true);
+    if (commands.includes(REOPEN_IN_CONTAINER_COMMAND)) {
+      await reopenInContainer();
+    } else {
+      void vscode.window.showInformationMessage(
+        'Dev Containers is installed. Run "Dev Containers: Reopen in Container" from the Command Palette to open this folder in its container.'
+      );
+    }
+  };
+
+  /**
+   * Start or attach to the workbench container.
+   *
+   * In a folder with a Dev Container (a uoftasic/workspace clone), on the
+   * laptop, starting means reopening the folder in that container, which
+   * reloads the window; this returns false then. `explicit` is set for the
+   * Start command, which reopens at once. Any other command that needs the
+   * container (a tool, a terminal, the smoke test) asks first.
+   * `forceStandalone` starts the container with docker run, as the
+   * "without Dev Containers" command does.
+   */
+  const ensureWorkbenchRunning = async (options?: {
+    explicit?: boolean;
+    forceStandalone?: boolean;
+  }): Promise<boolean> => {
+    const status = manager.getStatus();
+    if (status.phase === 'running') {
+      return true;
+    }
+    if (status.phase === 'in-container') {
+      if (!status.noVncPort) {
+        // Look for the desktop again; it may have come up since.
+        await manager.ensureRunning();
+      }
       return true;
     }
     if (!manager.getWorkspacePath()) {
@@ -161,6 +250,43 @@ export async function activate(
         await vscode.commands.executeCommand('vscode.openFolder');
       }
       return false;
+    }
+
+    if (!options?.forceStandalone) {
+      // A container from start_vnc.sh may be running; refresh() finds it.
+      await manager.refresh();
+      if (manager.getStatus().phase === 'running') {
+        return true;
+      }
+      const route = getStartRoute();
+      if (route === 'reopen-in-container') {
+        if (options?.explicit) {
+          await reopenInContainer();
+          return false;
+        }
+        const choice = await vscode.window.showInformationMessage(
+          'The UofT ASIC workbench runs in this folder\'s Dev Container. Reopen the folder in the container, then try again.',
+          'Reopen in Container'
+        );
+        if (choice === 'Reopen in Container') {
+          await reopenInContainer();
+        }
+        return false;
+      }
+      if (route === 'install-dev-containers') {
+        const choice = await vscode.window.showInformationMessage(
+          "This folder opens in a Dev Container, which needs Microsoft's Dev Containers extension. Install it and reopen the folder in the container?",
+          'Install and Reopen',
+          'Start Without Dev Containers'
+        );
+        if (choice === 'Install and Reopen') {
+          await installDevContainersAndReopen();
+          return false;
+        }
+        if (choice !== 'Start Without Dev Containers') {
+          return false;
+        }
+      }
     }
 
     try {
@@ -199,7 +325,7 @@ export async function activate(
     manager,
     {
       onRequestStartContainer: async () => {
-        await ensureWorkbenchRunning();
+        await ensureWorkbenchRunning({ explicit: true });
       },
       onOpenTerminal: async () => {
         await openContainerTerminal(manager, ensureWorkbenchRunning);
@@ -256,7 +382,7 @@ export async function activate(
     vscode.window.registerTreeDataProvider('uoftasic.workbenchView', workbenchTree),
     vscode.window.registerTreeDataProvider('uoftasic.toolsView', toolsTree),
     vscode.window.registerTreeDataProvider('uoftasic.modulesView', modulesTree),
-    new WorkbenchStatusBar(manager),
+    new WorkbenchStatusBar(manager, () => getStartRoute()),
     vscode.window.registerTerminalProfileProvider(
       'uoftasic.containerShell',
       new ContainerTerminalProfileProvider(manager, ensureWorkbenchRunning)
@@ -269,7 +395,14 @@ export async function activate(
   // Register commands
   context.subscriptions.push(
     vscode.commands.registerCommand('uoftasic.startWorkbench', async () => {
-      const ok = await ensureWorkbenchRunning();
+      const ok = await ensureWorkbenchRunning({ explicit: true });
+      if (ok) {
+        await desktopPanel.openOrReveal(vscode.ViewColumn.Beside);
+      }
+    }),
+
+    vscode.commands.registerCommand('uoftasic.startWithoutDevContainer', async () => {
+      const ok = await ensureWorkbenchRunning({ forceStandalone: true });
       if (ok) {
         await desktopPanel.openOrReveal(vscode.ViewColumn.Beside);
       }
@@ -289,6 +422,13 @@ export async function activate(
     }),
 
     vscode.commands.registerCommand('uoftasic.restartWorkbench', async () => {
+      const phase = manager.getStatus().phase;
+      if (phase !== 'running' && phase !== 'in-container') {
+        // Nothing to restart: start it the usual way (in a folder with a Dev
+        // Container, that reopens the folder in it).
+        await vscode.commands.executeCommand('uoftasic.startWorkbench');
+        return;
+      }
       try {
         await vscode.window.withProgress(
           {
@@ -661,8 +801,16 @@ export async function activate(
     })
   );
 
+  void vscode.commands.executeCommand(
+    'setContext',
+    'uoftasic.inContainer',
+    manager.getStatus().inContainer
+  );
+
   // React to settings & workspace folder changes
   context.subscriptions.push(
+    // Installing or removing Dev Containers changes the sidebar's start action.
+    vscode.extensions.onDidChange(() => refreshAllTrees()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('uoftasic')) {
         manager.updateContext(readVsCodeSettings(), getPrimaryWorkspacePath());
@@ -704,10 +852,13 @@ export async function activate(
   }
 
   // Optional auto-start when configured in settings
+  // (Not in a folder that opens in a Dev Container: reopening is the
+  // student's choice, which Dev Containers offers itself.)
   if (
     settings.autoStart &&
     initialStatus.phase === 'stopped' &&
-    initialStatus.workspaceKind === 'uoftasic'
+    initialStatus.workspaceKind === 'uoftasic' &&
+    getStartRoute() === 'standalone'
   ) {
     void ensureWorkbenchRunning();
   }

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { ContainerManager } from './containerManager';
+import type { StartRoute } from './devContainer';
 import { listInstalledModules } from './modulesManager';
 import { getPdkDefinition, PDK_SWITCH_SCOPE } from './pdk';
 import type { CourseModule, SmokeTestReport } from './types';
@@ -29,7 +30,10 @@ export class WorkbenchTreeProvider
   readonly onDidChangeTreeData = this.emitter.event;
   private lastSmokeReport: SmokeTestReport | undefined;
 
-  constructor(private readonly manager: ContainerManager) {}
+  constructor(
+    private readonly manager: ContainerManager,
+    private readonly getStartRoute: () => StartRoute
+  ) {}
 
   setSmokeReport(report: SmokeTestReport | undefined): void {
     this.lastSmokeReport = report;
@@ -74,7 +78,13 @@ export class WorkbenchTreeProvider
       )
     );
 
-    if (!s.inContainer) {
+    // The runtime and image rows describe the extension's own docker run.
+    // Before reopening in the Dev Container, and inside it, they don't apply.
+    const route = this.getStartRoute();
+    const devContainerRoute =
+      route === 'reopen-in-container' || route === 'install-dev-containers';
+
+    if (!s.inContainer && !devContainerRoute) {
       nodes.push(
         new WorkbenchNode(
           'Runtime',
@@ -88,13 +98,15 @@ export class WorkbenchTreeProvider
       );
     }
 
-    nodes.push(
-      new WorkbenchNode(
-        'Image',
-        s.imageRef,
-        new vscode.ThemeIcon('package')
-      )
-    );
+    if (!s.inContainer && !devContainerRoute) {
+      nodes.push(
+        new WorkbenchNode(
+          'Image',
+          s.imageRef,
+          new vscode.ThemeIcon('package')
+        )
+      );
+    }
 
     const wsDesc =
       s.workspaceKind === 'uoftasic'
@@ -181,14 +193,39 @@ export class WorkbenchTreeProvider
         );
       }
     } else if (!s.inContainer && s.workspaceKind !== 'none') {
-      nodes.push(
-        new WorkbenchNode(
-          'Start Workbench & Desktop',
-          undefined,
-          new vscode.ThemeIcon('play'),
-          { command: 'uoftasic.startWorkbench', title: 'Start Workbench' }
-        )
-      );
+      // One start action. In a folder with a Dev Container it reopens the
+      // folder in that container; the docker run start stays in the view's
+      // "..." menu and the Command Palette.
+      if (route === 'reopen-in-container') {
+        const node = new WorkbenchNode(
+          'Reopen in Container',
+          'Dev Container',
+          new vscode.ThemeIcon('remote'),
+          { command: 'uoftasic.startWorkbench', title: 'Reopen in Container' }
+        );
+        node.tooltip =
+          "Reopen this folder in its Dev Container (.devcontainer/devcontainer.json). VS Code then runs inside the workbench container, with the EDA desktop.";
+        nodes.push(node);
+      } else if (route === 'install-dev-containers') {
+        const node = new WorkbenchNode(
+          'Install Dev Containers & Reopen',
+          'needed for this folder',
+          new vscode.ThemeIcon('remote'),
+          { command: 'uoftasic.startWorkbench', title: 'Install Dev Containers' }
+        );
+        node.tooltip =
+          "This folder opens in a Dev Container, which needs Microsoft's Dev Containers extension (ms-vscode-remote.remote-containers).";
+        nodes.push(node);
+      } else {
+        nodes.push(
+          new WorkbenchNode(
+            'Start Workbench & Desktop',
+            undefined,
+            new vscode.ThemeIcon('play'),
+            { command: 'uoftasic.startWorkbench', title: 'Start Workbench' }
+          )
+        );
+      }
     }
 
     nodes.push(

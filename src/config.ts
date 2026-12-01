@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: WorkbenchSettings = {
   preferHostSurfer: true,
   autoStart: false,
   checkLineEndings: true,
+  useDevContainer: true,
 };
 
 /**
@@ -242,5 +243,9 @@ export function normalizeSettings(raw: Partial<Record<keyof WorkbenchSettings, u
       typeof raw.checkLineEndings === 'boolean'
         ? raw.checkLineEndings
         : DEFAULT_SETTINGS.checkLineEndings,
+    useDevContainer:
+      typeof raw.useDevContainer === 'boolean'
+        ? raw.useDevContainer
+        : DEFAULT_SETTINGS.useDevContainer,
   };
 }
