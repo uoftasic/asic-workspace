@@ -36,6 +36,12 @@ Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain di
 - **Bundled Extension Pack & SPICE Highlighting:**
   - Ships built-in SPICE/ngspice netlist syntax highlighting (`.spice`, `.sp`, `.cir`, `.ckt`, `.net`) and bundles companion extensions for waveform viewing (`surfer-project.surfer`), Verilog/SystemVerilog (`mshr-h.VerilogHDL`), and Python (`ms-python.python`).
 
+## When the extension starts
+
+The extension starts by itself when you open a folder that has `pdk/volare.lock` or `common/.designinit` at its top, as a `uoftasic/workspace` clone does. In any other folder it starts when you open the **UofT ASIC Workbench** sidebar, run one of its commands, open a **UofT ASIC Container Shell** terminal, or open a SPICE netlist. Until it starts, it doesn't look for Docker, Podman or Apple `container`.
+
+When VS Code runs in the `uoftasic/workspace` Dev Container, the opened folder is the clone at `/foss/designs`, which has `common/.designinit`, so the extension starts there as well.
+
 ## Local noVNC Server URL
 
 When the workbench container is running, its noVNC server is bound to localhost on the host port allocated by the extension (defaulting to `8080`, or the next free loopback port if `8080` is busy; configurable via `uoftasic.hostPort`):

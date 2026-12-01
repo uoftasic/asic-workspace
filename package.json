@@ -45,7 +45,9 @@
   },
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "workspaceContains:pdk/volare.lock",
+    "workspaceContains:common/.designinit",
+    "onTerminalProfile:uoftasic.containerShell"
   ],
   "extensionPack": [
     "surfer-project.surfer",
