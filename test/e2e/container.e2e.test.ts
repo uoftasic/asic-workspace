@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 
 declare global {
   interface Window {
+    __e2eMessages?: Array<{ type: string; [k: string]: unknown }>;
     __uoftasicDesktop?: {
       getState(): {
         connected: boolean;
@@ -28,7 +29,10 @@ import { DEFAULT_SETTINGS } from '../../src/config';
 import { ContainerManager } from '../../src/containerManager';
 import { findCrlfFiles, fixCrlfInFiles } from '../../src/lineEndings';
 import { buildPdkInitSnippet, DEFAULT_2026_08_PDKS } from '../../src/pdk';
+import { addCourseModule } from '../../src/modulesManager';
+import type { OciRuntime } from '../../src/runtimes';
 import { AppleContainerRuntime } from '../../src/runtimes/appleContainerRuntime';
+import { DockerRuntime } from '../../src/runtimes/dockerRuntime';
 import { NodeCommandRunner } from '../../src/runtimes/execUtil';
 import { runSmokeTest } from '../../src/smokeTest';
 import {
@@ -41,6 +45,11 @@ const TEST_CONTAINER_NAME = 'asic-edu-osic-e2e-test';
 const EXT_ROOT = path.resolve(__dirname, '../..');
 const WORKSPACE_ROOT =
   process.env.UOFTASIC_WORKSPACE_PATH || path.resolve(__dirname, '../../../workspace');
+// Apple's container runtime on Apple silicon Macs, Docker elsewhere;
+// UOFTASIC_E2E_RUNTIME=container or docker picks one.
+const E2E_RUNTIME: 'container' | 'docker' =
+  (process.env.UOFTASIC_E2E_RUNTIME as 'container' | 'docker' | undefined) ??
+  (process.platform === 'darwin' && process.arch === 'arm64' ? 'container' : 'docker');
 
 /**
  * Tiny local HTTP harness that serves the EXACT bundled Webview client (`dist/webview/desktop.js`)
@@ -157,14 +166,17 @@ async function waitForCondition(
 
 describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview', () => {
   const runner = new NodeCommandRunner();
-  const runtime = new AppleContainerRuntime(runner);
+  const runtime: OciRuntime =
+    E2E_RUNTIME === 'container'
+      ? new AppleContainerRuntime(runner)
+      : new DockerRuntime(runner);
   let manager: ContainerManager;
   let harness: { server: http.Server; port: number } | undefined;
   let browser: Browser | undefined;
 
   const testSettings = {
     ...DEFAULT_SETTINGS,
-    runtime: 'container' as const,
+    runtime: E2E_RUNTIME,
     containerName: TEST_CONTAINER_NAME,
     hostPort: 0,
     vncPassword: 'e2epassword',
@@ -198,7 +210,7 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
   it('starts real hpretl/iic-osic-tools:2026.08 container, waits for X11/noVNC, and disables SendPrimary (workspace#7)', async () => {
     const status = await manager.ensureRunning();
     expect(status.phase).toBe('running');
-    expect(status.runtime).toBe('container');
+    expect(status.runtime).toBe(E2E_RUNTIME);
     expect(status.noVncPort).toBeGreaterThan(1024);
     expect(status.mountMismatch).toBe(false);
     expect(status.availablePdks).toEqual(
@@ -295,10 +307,65 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
       expect(res.stdout).toContain(`OUT_STDCELL=${tc.stdCell}`);
       expect(res.stdout).toContain('/foss/designs/klayout');
       expect(res.stdout).toContain(`OUT_KMP=${tc.pdk}`);
-      if (tc.gfOpt) {
-        expect(res.stdout).toContain(`OUT_GF=${tc.gfOpt}`);
-      }
+      expect(res.stdout).toContain(`OUT_GF=${tc.gfOpt ?? ''}\n`);
+
+      // A terminal ends in `exec bash -i`, whose ~/.bashrc sources the
+      // workspace's .designinit again. The PDK must survive that.
+      const interactive = await manager.execInContainer([
+        'bash',
+        '-lc',
+        `${snippet}\nexec bash -i -c 'echo "OUT_PDK=$PDK OUT_KMP=$KMP_PDKS"'`,
+      ]);
+      expect(interactive.stdout).toContain(`OUT_PDK=${tc.pdk} OUT_KMP=${tc.pdk}`);
     }
+
+    // A PDK that isn't in the image: .designinit warns and stays on sky130A.
+    const missing = await manager.execInContainer([
+      'bash',
+      '-lc',
+      ['set -euo pipefail', buildPdkInitSnippet('sky130B'), 'echo "OUT_PDK=$PDK"'].join('\n'),
+    ]);
+    expect(missing.exitCode).toBe(0);
+    expect(missing.stdout).toContain('OUT_PDK=sky130A');
+    expect(missing.stderr).toContain('ASIC_EDU_PDK=sky130B is not a PDK');
+  });
+
+  it('runs the smoke test on sky130A while another PDK is active', async () => {
+    manager.setActivePdk('ihp-sg13g2');
+    try {
+      const report = await runSmokeTest(manager);
+      expect(report.passed, report.rawOutput).toBe(true);
+      expect(report.items.filter((i) => i.status === 'warn')).toEqual([]);
+    } finally {
+      manager.setActivePdk('sky130A');
+    }
+  });
+
+  it('adds a course module with add_module.sh inside the container', async () => {
+    const target = path.join(WORKSPACE_ROOT, 'modules', 'ic101');
+    expect(fs.existsSync(target)).toBe(false);
+    const exec = (command: string[], options?: Parameters<ContainerManager['execInContainer']>[1]) =>
+      manager.execInContainer(command, options);
+    try {
+      const lines: string[] = [];
+      expect(await addCourseModule(exec, 'ic101', (l) => lines.push(l))).toBe('ic101');
+      expect(fs.existsSync(path.join(target, '.git'))).toBe(true);
+      expect(lines.join('\n')).toContain('OK  module ready: /foss/designs/modules/ic101');
+
+      // The script refuses a module that is already there.
+      await expect(addCourseModule(exec, 'ic101')).rejects.toThrow(
+        /add_module: already exists: \/foss\/designs\/modules\/ic101/
+      );
+    } finally {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+
+    // A repo that doesn't exist fails at once instead of asking for a login,
+    // and leaves no folder behind.
+    await expect(addCourseModule(exec, 'no-such-course-e2e')).rejects.toThrow(
+      /add_module: clone failed for no-such-course-e2e/
+    );
+    expect(fs.existsSync(path.join(WORKSPACE_ROOT, 'modules', 'no-such-course-e2e'))).toBe(false);
   });
 
   it('launches real XSchem, KLayout, and Magic GUI windows on DISPLAY=:1', async () => {
@@ -516,6 +583,98 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
       () => window.__uoftasicDesktop?.getState().lastClipboardReceived
     );
     expect(latestClip).toBe(desktopPayload);
+
+    // 4d. Paste shortcuts wait for the laptop clipboard. xinput logs the raw
+    // key events the X server gets (keycode 37 is Control_L, 55 is v).
+    await manager.execDetachedInContainer(
+      'DISPLAY=:1 stdbuf -oL timeout 60 xinput test-xi2 --root > /tmp/e2e-xi2.log 2>&1'
+    );
+    await new Promise((r) => setTimeout(r, 1500));
+    const rawKeys = async (): Promise<string[]> => {
+      const r = await manager.execInContainer(['cat', '/tmp/e2e-xi2.log']);
+      const events: string[] = [];
+      for (const block of r.stdout.split('EVENT type').slice(1)) {
+        const kind = /\((RawKey(?:Press|Release))\)/.exec(block)?.[1];
+        const detail = /detail: (\d+)/.exec(block)?.[1];
+        if (kind && detail) {
+          events.push(`${kind === 'RawKeyPress' ? '+' : '-'}${detail}`);
+        }
+      }
+      return events;
+    };
+    const lastPasteRequest = async (): Promise<number | undefined> =>
+      page.evaluate(() => {
+        const reqs = (window.__e2eMessages ?? []).filter(
+          (m) => m.type === 'requestHostClipboard' && typeof m.requestId === 'number'
+        );
+        return reqs.length ? (reqs[reqs.length - 1].requestId as number) : undefined;
+      });
+    const answer = async (requestId: number, text: string): Promise<void> => {
+      await page.evaluate(
+        ({ id, t }) => {
+          window.postMessage({ type: 'clipboardFromHost', text: t }, '*');
+          window.postMessage({ type: 'hostClipboardDone', requestId: id }, '*');
+        },
+        { id: requestId, t: text }
+      );
+    };
+    await page.evaluate(() => {
+      (document.querySelector('#screen canvas') as HTMLCanvasElement | null)?.focus();
+      window.__e2eMessages = [];
+    });
+
+    // Ctrl held until the answer: the paste waits, then V goes through once.
+    const pastePayload = 'UOFT_ASIC_PASTE_GATE_7';
+    await page.keyboard.down('Control');
+    await page.keyboard.press('KeyV');
+    const firstId = await lastPasteRequest();
+    expect(firstId).toBeTypeOf('number');
+    await new Promise((r) => setTimeout(r, 150));
+    expect((await rawKeys()).filter((k) => k.endsWith('55'))).toEqual([]);
+    await answer(firstId!, pastePayload);
+    await new Promise((r) => setTimeout(r, 400));
+    await page.keyboard.up('Control');
+    await new Promise((r) => setTimeout(r, 400));
+    const afterHeld = await rawKeys();
+    console.log(`[E2E] raw keys, Ctrl held: ${afterHeld.join(' ')}`);
+    expect(afterHeld.filter((k) => k.endsWith('55'))).toEqual(['+55', '-55']);
+    expect(afterHeld.indexOf('+37')).toBeLessThan(afterHeld.indexOf('+55'));
+    expect(afterHeld[afterHeld.length - 1]).toBe('-37');
+    const pasted = await manager.execInContainer([
+      'bash',
+      '-c',
+      'DISPLAY=:1 xsel -ob 2>/dev/null || true',
+    ]);
+    expect(pasted.stdout.trim()).toBe(pastePayload);
+
+    // Ctrl let go before the answer: the desktop still gets Ctrl with the V.
+    await manager.execInContainer(['bash', '-c', ': > /tmp/e2e-xi2.log']);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('KeyV');
+    await page.keyboard.up('Control');
+    const secondId = await lastPasteRequest();
+    expect(secondId).toBeGreaterThan(firstId!);
+    await answer(secondId!, pastePayload);
+    await new Promise((r) => setTimeout(r, 400));
+    const afterReleased = await rawKeys();
+    console.log(`[E2E] raw keys, Ctrl released first: ${afterReleased.join(' ')}`);
+    expect(afterReleased.slice(-4)).toEqual(['+37', '+55', '-55', '-37']);
+
+    // No answer: the paste goes through after the timeout, once, and a late
+    // answer adds nothing.
+    await manager.execInContainer(['bash', '-c', ': > /tmp/e2e-xi2.log']);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('KeyV');
+    const thirdId = await lastPasteRequest();
+    await new Promise((r) => setTimeout(r, 600));
+    await answer(thirdId!, pastePayload);
+    await new Promise((r) => setTimeout(r, 300));
+    await page.keyboard.up('Control');
+    await new Promise((r) => setTimeout(r, 300));
+    const afterTimeout = await rawKeys();
+    console.log(`[E2E] raw keys, no answer: ${afterTimeout.join(' ')}`);
+    expect(afterTimeout.filter((k) => k.endsWith('55'))).toEqual(['+55', '-55']);
+    await manager.execInContainer(['bash', '-c', 'pkill -f "xinput test-xi2" || true']);
 
     // 5. Verify EXTERNAL CONTAINER STOP detection + transparent reconnect via LocalPortProxy!
     let externalStopFired = false;
