@@ -9,6 +9,7 @@ Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain di
 - **Embedded EDA Desktop (noVNC in VS Code):**
   - Renders the container's Linux EDA desktop (XSchem, KLayout, Magic, XFCE) directly inside a VS Code editor tab. Drag the tab out into a floating VS Code window whenever you want multi-monitor layout.
   - **Automatic bidirectional clipboard sync:** Copy and paste seamlessly between your laptop and the EDA desktop, with TigerVNC `SendPrimary=0` configured automatically so highlighting text in Linux does not overwrite your laptop clipboard. Includes a manual **Sync Clipboard** fallback button in the toolbar.
+  - **Paste waits for your laptop clipboard:** While clipboard sync is on, `Ctrl+V` and `Ctrl+Shift+V` (and `Cmd+V` and `Cmd+Shift+V` with the macOS `Cmd→Ctrl` toggle) reach the desktop after the text you copied on your laptop does, so a paste right after a copy pastes that text. If the text hasn't arrived after 0.3 s, the keys go through anyway.
   - **Live viewport resizing:** Defaults to RFB dynamic desktop resize (`resizeMode: "remote"`) so the Linux desktop resizes smoothly to match your VS Code split pane, with toggles for **Scale to Fit** and **1:1 Native**.
   - **macOS `Cmd→Ctrl` ergonomics:** Optional toolbar toggle (on by default on macOS) maps `Cmd+C/V/X/Z/A/S` to Control inside EDA tools and suppresses stray Super/Meta presses when switching apps with `Cmd+Tab`.
 - **First-class OCI container backends:**

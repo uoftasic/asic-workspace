@@ -26,7 +26,7 @@ export class ClipboardBridge {
 
   constructor(
     private readonly adapter: ClipboardAdapter,
-    private readonly sendToDesktop: (text: string) => void,
+    private readonly sendToDesktop: (text: string) => unknown,
     initialAutoSync: boolean = true,
     options: ClipboardBridgeOptions = {}
   ) {
@@ -96,7 +96,9 @@ export class ClipboardBridge {
 
     this.lastSentToDesktop = text;
     this.lastSentAt = this.now();
-    this.sendToDesktop(text);
+    // Wait until the text is posted, so a reply sent after this call returns
+    // reaches the webview after the text.
+    await this.sendToDesktop(text);
     return { sent: true, reason: 'sent', length: text.length };
   }
 

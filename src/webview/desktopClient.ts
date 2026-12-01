@@ -4,6 +4,7 @@ import type {
   HostToWebviewMessage,
   WebviewToHostMessage,
 } from '../types';
+import { ModifierTracker, PasteGate, planPasteKeys } from './pasteGate';
 
 interface VsCodeWebviewApi {
   postMessage(message: WebviewToHostMessage): void;
@@ -221,6 +222,7 @@ function scheduleReconnect(): void {
 }
 
 function teardownRfb(): void {
+  resetKeyState();
   if (rfb) {
     try {
       rfb.disconnect();
@@ -274,6 +276,7 @@ function connectTo(wsUrl: string, password: string): void {
       const wasConnected = connected;
       connected = false;
       rfb = null;
+      resetKeyState();
       vscode.postMessage({
         type: 'disconnected',
         clean: detail?.clean,
@@ -333,16 +336,20 @@ function connectTo(wsUrl: string, password: string): void {
   }
 }
 
-function requestHostClipboard(force: boolean = false): void {
+function requestHostClipboard(force: boolean = false, requestId?: number): void {
   const now = Date.now();
   if (!force && now - lastClipRequestAt < 250) {
     return;
   }
   lastClipRequestAt = now;
-  vscode.postMessage({
+  const msg: WebviewToHostMessage = {
     type: 'requestHostClipboard',
     enabled: force,
-  });
+  };
+  if (requestId !== undefined) {
+    msg.requestId = requestId;
+  }
+  vscode.postMessage(msg);
 }
 
 function pushClipboardToRfb(text: string): void {
@@ -352,6 +359,50 @@ function pushClipboardToRfb(text: string): void {
   lastClipboardSent = text;
   rfb.clipboardPasteFrom(text);
 }
+
+// --- Paste shortcuts wait for the laptop clipboard (see pasteGate.ts) ---
+// Ctrl and Shift as noVNC has sent them to the desktop.
+const modifiers = new ModifierTracker();
+// Codes of V keys whose keydown was held back, so their keyup is held back too.
+const heldBackKeyUps = new Set<string>();
+const pasteGate = new PasteGate({
+  // Forced: a paste always pushes the laptop clipboard, and skips the
+  // 250 ms throttle that focus and click requests share.
+  request: (requestId) => requestHostClipboard(true, requestId),
+  fire: (chord) => {
+    if (!rfb || !connected) {
+      return;
+    }
+    for (const k of planPasteKeys(chord, modifiers.held())) {
+      rfb.sendKey(k.keysym, k.code, k.down);
+    }
+  },
+  setTimer: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimer: (handle) => window.clearTimeout(handle as number),
+});
+
+function resetKeyState(): void {
+  pasteGate.cancelAll();
+  modifiers.reset();
+  heldBackKeyUps.clear();
+}
+
+function holdBackPaste(ev: KeyboardEvent): void {
+  ev.preventDefault();
+  ev.stopPropagation();
+  heldBackKeyUps.add(ev.code);
+  pasteGate.start({ shift: ev.shiftKey, code: ev.code || 'KeyV' });
+}
+
+function isInScreen(target: EventTarget | null): boolean {
+  return target instanceof Node && screenEl.contains(target);
+}
+
+// noVNC releases every key it pressed when the window loses focus.
+window.addEventListener('blur', () => {
+  modifiers.reset();
+  heldBackKeyUps.clear();
+});
 
 // --- Bidirectional clipboard triggers ---
 window.addEventListener('focus', () => {
@@ -389,15 +440,28 @@ window.addEventListener(
       return;
     }
 
-    // Before Ctrl+V or Ctrl+Shift+V reaches X11, ensure latest host clipboard is synced
+    // noVNC listens on its canvas inside #screen, so only those events reach
+    // the desktop.
+    const inScreen = isInScreen(ev.target);
+    if (inScreen) {
+      modifiers.observe('keydown', ev.code, ev.ctrlKey, ev.shiftKey);
+    }
+
+    // Ctrl+V and Ctrl+Shift+V wait until the laptop clipboard is on the
+    // desktop. The Ctrl keydown already reached the desktop through noVNC.
     if (
+      clipboardAutoSync &&
+      inScreen &&
       ev.ctrlKey &&
       !ev.metaKey &&
-      ev.key.toLowerCase() === 'v' &&
-      clipboardAutoSync
+      !ev.altKey &&
+      ev.key.toLowerCase() === 'v'
     ) {
-      requestHostClipboard(false);
+      holdBackPaste(ev);
+      return;
     }
+    // A V keydown that noVNC sees gets its own keyup through.
+    heldBackKeyUps.delete(ev.code);
 
     if (!init.isMac || !macCmdToCtrl) {
       return;
@@ -414,6 +478,12 @@ window.addEventListener(
       const lower = ev.key.toLowerCase();
       const keysym = MAC_MAPPED_KEYS[lower];
       if (keysym !== undefined) {
+        if (lower === 'v' && clipboardAutoSync) {
+          // Cmd+V / Cmd+Shift+V: send Ctrl+V / Ctrl+Shift+V once the laptop
+          // clipboard is on the desktop.
+          holdBackPaste(ev);
+          return;
+        }
         ev.preventDefault();
         ev.stopPropagation();
 
@@ -433,13 +503,7 @@ window.addEventListener(
           rfb.sendKey(XK_Control_L, 'ControlLeft', false);
         };
 
-        if (lower === 'v' && clipboardAutoSync) {
-          // Request fresh clipboard from extension host first, then fire Ctrl+V / Ctrl+Shift+V
-          requestHostClipboard(true);
-          window.setTimeout(fireChord, 50);
-        } else {
-          fireChord();
-        }
+        fireChord();
       }
     }
   },
@@ -449,7 +513,20 @@ window.addEventListener(
 window.addEventListener(
   'keyup',
   (ev: KeyboardEvent) => {
-    if (!connected || !rfb || !init.isMac || !macCmdToCtrl) {
+    if (!connected || !rfb) {
+      return;
+    }
+    // The keyup of a held-back V: noVNC never saw its keydown, and the paste
+    // keys already pressed and released V on the desktop.
+    if (heldBackKeyUps.delete(ev.code)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if (isInScreen(ev.target)) {
+      modifiers.observe('keyup', ev.code, ev.ctrlKey, ev.shiftKey);
+    }
+    if (!init.isMac || !macCmdToCtrl) {
       return;
     }
     if (ev.key === 'Meta' || ev.code === 'MetaLeft' || ev.code === 'MetaRight') {
@@ -638,6 +715,13 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
     case 'clipboardFromHost':
       if (typeof msg.text === 'string' && msg.text.length > 0) {
         pushClipboardToRfb(msg.text);
+      }
+      break;
+
+    case 'hostClipboardDone':
+      // The host posts the clipboard text (if it sent any) before this answer.
+      if (typeof msg.requestId === 'number') {
+        pasteGate.answer(msg.requestId);
       }
       break;
 

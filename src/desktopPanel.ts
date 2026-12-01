@@ -44,9 +44,7 @@ export class DesktopPanelManager implements vscode.Disposable {
         readText: async () => vscode.env.clipboard.readText(),
         writeText: async (text: string) => vscode.env.clipboard.writeText(text),
       },
-      (text: string) => {
-        this.postMessage({ type: 'clipboardFromHost', text });
-      },
+      (text: string) => this.postMessage({ type: 'clipboardFromHost', text }),
       settings.clipboardAutoSync
     );
 
@@ -246,7 +244,19 @@ export class DesktopPanelManager implements vscode.Disposable {
 
       case 'requestHostClipboard': {
         const force = Boolean(msg.enabled);
-        await this.clipboardBridge.syncHostToDesktop(force);
+        try {
+          await this.clipboardBridge.syncHostToDesktop(force);
+        } catch (err) {
+          this.log(
+            `[Desktop] Could not read the laptop clipboard: ${err instanceof Error ? err.message : String(err)}`
+          );
+        } finally {
+          // A paste in the webview waits for this answer. Send it every time,
+          // also when nothing was pushed, and after the clipboard text.
+          if (typeof msg.requestId === 'number') {
+            this.postMessage({ type: 'hostClipboardDone', requestId: msg.requestId });
+          }
+        }
         break;
       }
 
@@ -296,10 +306,8 @@ export class DesktopPanelManager implements vscode.Disposable {
     }
   }
 
-  private postMessage(msg: HostToWebviewMessage): void {
-    if (this.panel) {
-      void this.panel.webview.postMessage(msg);
-    }
+  private postMessage(msg: HostToWebviewMessage): Thenable<boolean> | undefined {
+    return this.panel?.webview.postMessage(msg);
   }
 
   private buildHtml(webview: vscode.Webview, proxyPort: number): string {

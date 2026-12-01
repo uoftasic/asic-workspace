@@ -460,7 +460,7 @@
         "uoftasic.clipboardAutoSync": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically sync clipboard text bidirectionally between host VS Code and the EDA desktop."
+          "description": "Automatically sync clipboard text bidirectionally between host VS Code and the EDA desktop. With it on, a paste shortcut in the desktop (Ctrl+V or Ctrl+Shift+V, and Cmd+V or Cmd+Shift+V with the macOS Cmd→Ctrl mapping) waits up to 0.3 s for the laptop clipboard to arrive."
         },
         "uoftasic.macCmdToCtrl": {
           "type": "boolean",

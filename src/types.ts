@@ -146,6 +146,7 @@ export interface HostToWebviewMessage {
     | 'disconnect'
     | 'status'
     | 'clipboardFromHost'
+    | 'hostClipboardDone'
     | 'setResizeMode'
     | 'setClipboardAutoSync'
     | 'setMacCmdToCtrl'
@@ -161,6 +162,8 @@ export interface HostToWebviewMessage {
   message?: string;
   runtime?: string;
   noVncUrl?: string;
+  /** hostClipboardDone: the requestId of the requestHostClipboard it answers. */
+  requestId?: number;
 }
 
 export interface WebviewToHostMessage {
@@ -187,4 +190,9 @@ export interface WebviewToHostMessage {
   tool?: 'xschem' | 'klayout' | 'magic' | 'surfer' | 'terminal';
   level?: 'info' | 'warn' | 'error';
   message?: string;
+  /**
+   * requestHostClipboard: when set, the host answers with hostClipboardDone
+   * and this id once it has posted the clipboard (or found nothing to post).
+   */
+  requestId?: number;
 }
