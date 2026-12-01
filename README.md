@@ -4,6 +4,17 @@ All-in-one open-source analog and digital ASIC design IDE for Visual Studio Code
 
 Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain directly inside a single VS Code window — no juggling browser tabs, external VNC clients, or manual noVNC clipboard panels.
 
+## Start here: the workspace's Dev Container
+
+A clone of [`uoftasic/workspace`](https://github.com/uoftasic/workspace) has a Dev Container configuration, `.devcontainer/devcontainer.json`. With VS Code's [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) extension, VS Code runs inside the IIC-OSIC-TOOLS container: its terminals, Python and Jupyter run there, and the EDA desktop (XSchem, KLayout, Magic) starts with the container. This extension then shows that desktop in a VS Code tab and adds the ASIC Shell, the tool actions on files, course modules and the smoke test.
+
+1. Install Docker (Docker Desktop, or Docker Engine on Linux) or Podman, VS Code, and the Dev Containers extension (`ms-vscode-remote.remote-containers`). Install this extension in VS Code on your computer too (see [Installation](#installation-vsix)).
+2. Open your `workspace` clone in VS Code and click **Reopen in Container** when Dev Containers offers it. This extension's **UofT ASIC Workbench** sidebar shows the same action, **Reopen in Container**; if Dev Containers isn't installed, the sidebar offers to install it first.
+3. VS Code reopens the folder in a window that runs in the container. Until this extension is on the VS Code Marketplace, the container doesn't install it by itself: in that window, run **Remote: Install Local Extensions in 'Dev Container: UofT ASIC Workbench'...** from the Command Palette, tick **UofT ASIC Workbench** and click **OK**.
+4. Run **UofT ASIC: Open EDA Desktop**, or click **ASIC (Container)** in the status bar.
+
+The extension can also start the container itself with `docker run`, without Dev Containers: run **UofT ASIC: Start Workbench Container without Dev Containers** (also in the sidebar's **Workbench** view, `...` menu), or turn off the `uoftasic.useDevContainer` setting so that the sidebar's start action does that. In VSCodium and other editors that can't install Dev Containers, and in folders without a Dev Container configuration, the start action always works that way. If a container started with the workspace's `scripts/start_vnc.sh` is already running for the folder, the extension uses it.
+
 ## Features
 
 - **Embedded EDA Desktop (noVNC in VS Code):**
@@ -12,11 +23,9 @@ Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain di
   - **Paste waits for your laptop clipboard:** While clipboard sync is on, `Ctrl+V` and `Ctrl+Shift+V` (and `Cmd+V` and `Cmd+Shift+V` with the macOS `Cmd→Ctrl` toggle) reach the desktop after the text you copied on your laptop does, so a paste right after a copy pastes that text. If the text hasn't arrived after 0.3 s, the keys go through anyway.
   - **Live viewport resizing:** Defaults to RFB dynamic desktop resize (`resizeMode: "remote"`) so the Linux desktop resizes smoothly to match your VS Code split pane, with toggles for **Scale to Fit** and **1:1 Native**.
   - **macOS `Cmd→Ctrl` ergonomics:** Optional toolbar toggle (on by default on macOS) maps `Cmd+C/V/X/Z/A/S` to Control inside EDA tools and suppresses stray Super/Meta presses when switching apps with `Cmd+Tab`.
-- **First-class OCI container backends:**
-  - **Apple `container`** (macOS 26+ on Apple silicon, with automatic VM RAM/CPU sizing)
-  - **Docker** (Docker Desktop / Docker Engine on macOS, Windows, Linux)
-  - **Podman** (rootless-friendly on Linux/macOS/Windows)
-  - **In-container auto-detection:** When VS Code is already attached inside a Dev Container or Codespace, skips container launch and connects straight to local noVNC and local shell.
+- **Dev Containers first, and its own container when there is none:**
+  - **In a Dev Container** (the workspace's, or a GitHub Codespace) the extension starts nothing: it connects the EDA Desktop tab to the container's noVNC through a port VS Code forwards, and its ASIC Shell runs bash in the container directly. If the desktop is still starting, the tab waits for it.
+  - **Without one**, it starts the container itself with **Docker** (Docker Desktop / Docker Engine on macOS, Windows, Linux) or **Podman** (rootless-friendly on Linux/macOS/Windows). It can also use **Apple `container`** (macOS 26+ on Apple silicon, with automatic VM RAM/CPU sizing), which isn't supported (see [Requirements](#requirements)).
   - **Attach to existing containers:** Automatically detects an already-running `asic-edu-osic` container (including ones launched via `start_vnc.sh` / `start_vnc_apple.sh`) and warns clearly on workspace mount mismatches with options to attach, recreate, or launch an isolated per-folder container.
 - **All Open PDKs in IIC-OSIC-TOOLS (`2026.08` and beyond):**
   - Supports **SKY130A** (UofT ASIC default), **IHP SG13G2**, **IHP SG13CMOS5L**, and **GF180MCU D** (plus dynamic discovery of any additional PDKs under `/foss/pdks`).
@@ -34,17 +43,19 @@ Run the [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) toolchain di
   - **Add Course Module** starts the container if it isn't running, runs the workspace's `scripts/add_module.sh` in it (the script that `mod add` runs) and shows the output in the **UofT ASIC Workbench** Output channel. The script clones the course repo with git in the container, so your laptop doesn't need git.
   - The **Smoke Test** runs the workspace's `scripts/smoke_test.sh` on sky130A, the PDK it checks, even when another PDK is active.
 - **Bundled Extension Pack & SPICE Highlighting:**
-  - Ships built-in SPICE/ngspice netlist syntax highlighting (`.spice`, `.sp`, `.cir`, `.ckt`, `.net`) and bundles companion extensions for waveform viewing (`surfer-project.surfer`), Verilog/SystemVerilog (`mshr-h.VerilogHDL`), and Python (`ms-python.python`).
+  - Ships built-in SPICE/ngspice netlist syntax highlighting (`.spice`, `.sp`, `.cir`, `.ckt`, `.net`) and bundles companion extensions for waveform viewing (`surfer-project.surfer`), Verilog/SystemVerilog (`mshr-h.VerilogHDL`), Python (`ms-python.python`) and Jupyter notebooks (`ms-toolsai.jupyter`).
 
 ## When the extension starts
 
 The extension starts by itself when you open a folder that has `pdk/volare.lock` or `common/.designinit` at its top, as a `uoftasic/workspace` clone does. In any other folder it starts when you open the **UofT ASIC Workbench** sidebar, run one of its commands, open a **UofT ASIC Container Shell** terminal, or open a SPICE netlist. Until it starts, it doesn't look for Docker, Podman or Apple `container`.
 
-When VS Code runs in the `uoftasic/workspace` Dev Container, the opened folder is the clone at `/foss/designs`, which has `common/.designinit`, so the extension starts there as well.
+When VS Code runs in the `uoftasic/workspace` Dev Container, the opened folder is the clone at `/foss/designs`, which has `common/.designinit`, so the extension starts there as well, once it is installed in the container.
 
 ## Local noVNC Server URL
 
-When the workbench container is running, its noVNC server is bound to localhost on the host port allocated by the extension (defaulting to `8080`, or the next free loopback port if `8080` is busy; configurable via `uoftasic.hostPort`):
+In the workspace's Dev Container, noVNC listens on port 6080 in the container, and VS Code forwards it to http://localhost:6080/ on your computer (or another port if 6080 is taken; the **Ports** panel shows it).
+
+When the extension starts the container itself, its noVNC server is bound to localhost on the host port allocated by the extension (defaulting to `8080`, or the next free loopback port if `8080` is busy; configurable via `uoftasic.hostPort`):
 
 ```text
 http://127.0.0.1:<port>/
@@ -54,20 +65,21 @@ You can inspect the active port at any time from the **UofT ASIC Workbench** sid
 
 ## Requirements
 
-Install **one** supported OCI container runtime:
-
-- **macOS (Apple silicon, macOS 26+):** [Apple `container`](https://github.com/apple/container/releases) (`brew install container`) or Docker Desktop / Podman
-- **macOS (Intel) / Windows / Linux:** [Docker Desktop](https://www.docker.com/products/docker-desktop/), Docker Engine, or [Podman](https://podman.io/)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), Docker Engine (Linux) or [Podman](https://podman.io/), on macOS, Windows or Linux. This is the supported setup.
+- VS Code's Dev Containers extension (`ms-vscode-remote.remote-containers`) for the workspace's Dev Container.
+- Apple [`container`](https://github.com/apple/container/releases) (macOS 26+ on Apple silicon) doesn't work with Dev Containers, and isn't supported. The extension can still start the container with it when you run **Start Workbench Container without Dev Containers**.
 
 ## Installation (`.vsix`)
 
 Download the latest `uoft-asic-workbench-*.vsix` from [GitHub Releases](https://github.com/uoftasic/vscode-workspace/releases), then run:
 
 ```bash
-code --install-extension uoft-asic-workbench-0.1.1.vsix
+code --install-extension uoft-asic-workbench-0.2.0.vsix
 ```
 
 Or in VS Code: **Extensions (`Cmd+Shift+X` / `Ctrl+Shift+X`) → `...` → Install from VSIX...**.
+
+To use it in a Dev Container, install it on your computer first, then put it in the container with **Remote: Install Local Extensions in 'Dev Container: ...'** from the Command Palette, as in [Start here](#start-here-the-workspaces-dev-container).
 
 ## Links
 

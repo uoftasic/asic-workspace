@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- In a folder with a Dev Container configuration (`.devcontainer/devcontainer.json`), as a `uoftasic/workspace` clone has, the workbench runs in that Dev Container. On your computer, the sidebar's start action, the status bar item and **Start Workbench Container** reopen the folder in the container with VS Code's Dev Containers extension. If Dev Containers isn't installed, they offer to install it, then reopen. A command that needs the container, such as a tool launch, an ASIC Shell or the smoke test, asks before it reopens the folder. The extension doesn't add a prompt of its own when the folder opens; Dev Containers already shows one.
+- **Start Workbench Container without Dev Containers** (in the Command Palette and the Workbench view's `...` menu) starts the container with Docker or Podman, as 0.1 did. The new `uoftasic.useDevContainer` setting, on by default, turns the Dev Container start off. In editors that can't install Dev Containers, such as VSCodium, in folders without a Dev Container configuration, and when a container from `scripts/start_vnc.sh` is already running, the extension starts or uses its own container as before.
+- The EDA Desktop tab connects in a Dev Container. The tab runs on your computer, and it dialed the desktop's port there, where nothing listened, so it stayed on "Reconnecting". It now dials the address VS Code forwards to that port. In a Dev Container the tab's proxy listens on port 6081 when it is free, so VS Code forwards the same port each time the window opens. Other remote windows (SSH, WSL) take the same path; they weren't tested.
+- In a Dev Container, an EDA Desktop tab opened while the desktop is still starting shows "Waiting for the EDA desktop in this container to start..." and connects when it is up. The extension also sets TigerVNC's `SendPrimary=0` there, as it does in containers it starts.
+- ASIC Shell terminals print the `ASIC-EDU:` banner once, with the terminal's PDK. They printed it two or three times.
+- In a container, the PDK picker lists sky130A and gf180mcuD again. In the 2026.08 image they are symlinks, and the extension listed only real folders, so the Dev Container's picker offered only the two IHP PDKs.
+- The extension pack adds Jupyter (`ms-toolsai.jupyter`) for the course notebooks.
+- The README says how to use the extension in the workspace's Dev Container, and that Docker or Podman is the supported setup. Apple's `container` runtime doesn't work with Dev Containers; the extension can still start a container with it.
+
 ## 0.1.1
 
 - ASIC Shell terminals stay on the PDK you picked. Before, the terminal's interactive shell loaded the workspace's `.designinit` again and went back to sky130A. The extension now passes the PDK in `ASIC_EDU_PDK`, and in a `uoftasic/workspace` clone the workspace's `common/.designinit` loads it for terminals, tool launches and the smoke test. This needs a clone whose `common/.designinit` reads `ASIC_EDU_PDK`; run `git pull` in the workspace to get it. In other folders and in older clones, the extension uses its own switch.
