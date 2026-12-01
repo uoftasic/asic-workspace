@@ -36,3 +36,30 @@ jobs:
               --title "UofT ASIC Workbench ${GITHUB_REF_NAME}" \
               --generate-notes
           fi
+
+      # Marketplace and Open VSX releases need a token each, saved as the repo
+      # secrets VSCE_PAT and OVSX_PAT. A step whose token is missing skips its
+      # publish and leaves a notice on the run; the GitHub Release above still
+      # has the .vsix. vsce comes from devDependencies (@vscode/vsce, locked in
+      # package-lock.json); ovsx is pinned to 1.4.0 in its step.
+      - name: Publish to the VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "${VSCE_PAT}" ]; then
+            echo "::notice title=VS Code Marketplace::Skipped: the VSCE_PAT secret is not set."
+            exit 0
+          fi
+          VSIX=$(ls uoft-asic-workbench-*.vsix | head -n 1)
+          npx vsce publish --packagePath "$VSIX"
+
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "${OVSX_PAT}" ]; then
+            echo "::notice title=Open VSX::Skipped: the OVSX_PAT secret is not set."
+            exit 0
+          fi
+          VSIX=$(ls uoft-asic-workbench-*.vsix | head -n 1)
+          npx --yes ovsx@1.4.0 publish "$VSIX" --pat "$OVSX_PAT"
