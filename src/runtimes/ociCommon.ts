@@ -340,10 +340,25 @@ export class LocalPortProxy {
   private targetPort: number | undefined;
   private readonly sockets = new Set<net.Socket>();
 
-  async ensureStarted(): Promise<number> {
+  /**
+   * Start listening on 127.0.0.1, on `preferredPort` if it is free and on a
+   * port the OS picks otherwise (or when `preferredPort` is 0).
+   */
+  async ensureStarted(preferredPort = 0): Promise<number> {
     if (this.server && this.listenPort) {
       return this.listenPort;
     }
+    if (preferredPort > 0) {
+      try {
+        return await this.listenOn(preferredPort);
+      } catch {
+        // taken: fall through to a port the OS picks
+      }
+    }
+    return this.listenOn(0);
+  }
+
+  private listenOn(port: number): Promise<number> {
     return new Promise<number>((resolve, reject) => {
       const srv = net.createServer((clientSocket) => {
         const destPort = this.targetPort;
@@ -377,7 +392,7 @@ export class LocalPortProxy {
         upstream.on('close', cleanup);
       });
       srv.on('error', reject);
-      srv.listen(0, '127.0.0.1', () => {
+      srv.listen(port, '127.0.0.1', () => {
         const addr = srv.address();
         if (!addr || typeof addr === 'string') {
           srv.close(() => reject(new Error('Failed to bind local WebSocket proxy')));

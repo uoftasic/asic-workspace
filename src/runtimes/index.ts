@@ -34,6 +34,12 @@ export interface OciRuntime {
     options?: ExecOptions & { user?: string }
   ): Promise<ExecResult>;
   execDetached(name: string, bashCommand: string): Promise<ExecResult>;
+  /**
+   * Command line for an interactive terminal that runs `bashCommand` with
+   * `bash -c` in the container. Not `bash -lc`: the ASIC Shell script loads
+   * the login environment itself, without the banner it prints
+   * (shellScript.ts).
+   */
   buildInteractiveShellArgs(
     name: string,
     bashCommand: string

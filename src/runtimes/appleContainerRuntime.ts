@@ -257,7 +257,7 @@ export class AppleContainerRuntime implements OciRuntime {
   ): { binary: string; args: string[] } {
     return {
       binary: this.binary,
-      args: ['exec', '-it', name, 'bash', '-lc', bashCommand],
+      args: ['exec', '-it', name, 'bash', '-c', bashCommand],
     };
   }
 }

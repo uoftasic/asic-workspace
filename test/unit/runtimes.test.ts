@@ -285,4 +285,19 @@ describe('OCI runtimes (Docker, Podman, Apple container)', () => {
       s2.srv.close();
     }
   });
+
+  it('starts LocalPortProxy on the preferred port when it is free, and on another when it is taken', async () => {
+    const free = await findFreePort(0);
+    const a = new LocalPortProxy();
+    const b = new LocalPortProxy();
+    try {
+      expect(await a.ensureStarted(free)).toBe(free);
+      const other = await b.ensureStarted(free);
+      expect(other).toBeGreaterThan(0);
+      expect(other).not.toBe(free);
+    } finally {
+      a.dispose();
+      b.dispose();
+    }
+  });
 });

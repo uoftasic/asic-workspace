@@ -127,11 +127,19 @@ describe('ContainerManager', () => {
     const podman = createFakeRuntime('podman', { available: false, daemonRunning: false });
     const apple = createFakeRuntime('container', { available: false, daemonRunning: false });
 
+    const local: string[] = [];
     const mgr = new ContainerManager(DEFAULT_SETTINGS, '/foss/designs', {
       runtimes: { docker: docker.runtime, podman: podman.runtime, container: apple.runtime },
+      runner: {
+        exec: async (cmd: string, args: string[]) => {
+          local.push([cmd, ...args].join(' '));
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
+      },
       inContainerOverride: true,
       checkHttpReady: async (p) => p === 8080,
       healthIntervalMs: 0,
+      inContainerPollMs: 0,
     });
 
     const st = await mgr.ensureRunning();
@@ -139,7 +147,47 @@ describe('ContainerManager', () => {
     expect(st.inContainer).toBe(true);
     expect(st.noVncPort).toBe(8080);
     expect(docker.calls).toHaveLength(0);
-    expect(mgr.buildInteractiveTerminalSpec('echo hi').binary).toBe('bash');
+    expect(mgr.buildInteractiveTerminalSpec('echo hi')).toEqual({
+      binary: 'bash',
+      args: ['-c', 'echo hi'],
+    });
+    // SendPrimary=0 is set once for the desktop it found, not on every refresh.
+    await mgr.refresh();
+    expect(local.filter((c) => c === 'vncconfig -display :1 -set SendPrimary=0')).toHaveLength(1);
+    mgr.dispose();
+  });
+
+  it('in a Dev Container, keeps looking for the desktop until noVNC answers', async () => {
+    let desktopUp = false;
+    const local: string[] = [];
+    const statuses: Array<number | undefined> = [];
+    const mgr = new ContainerManager(DEFAULT_SETTINGS, '/foss/designs', {
+      runner: {
+        exec: async (cmd: string, args: string[]) => {
+          local.push([cmd, ...args].join(' '));
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
+      },
+      inContainerOverride: true,
+      checkHttpReady: async (p) => desktopUp && p === 8080,
+      healthIntervalMs: 0,
+      inContainerPollMs: 20,
+    });
+    mgr.on('status', (s: { noVncPort?: number }) => statuses.push(s.noVncPort));
+
+    const first = await mgr.refresh();
+    expect(first.phase).toBe('in-container');
+    expect(first.noVncPort).toBeUndefined();
+    expect(local).toHaveLength(0);
+
+    desktopUp = true;
+    const end = Date.now() + 2000;
+    while (mgr.getStatus().noVncPort === undefined && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(mgr.getStatus().noVncPort).toBe(8080);
+    expect(statuses.at(-1)).toBe(8080);
+    expect(local).toContain('vncconfig -display :1 -set SendPrimary=0');
     mgr.dispose();
   });
 

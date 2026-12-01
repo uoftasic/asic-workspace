@@ -16,6 +16,13 @@ export const DEFAULT_CONTAINER_NAME = 'asic-edu-osic';
 export const DEFAULT_PDK = 'sky130A';
 export const CONTAINER_DESIGNS_DIR = '/foss/designs';
 export const CONTAINER_NOVNC_PORT = 8080;
+/**
+ * Port of the EDA Desktop tab's proxy inside a Dev Container. A fixed port
+ * makes VS Code forward the same port each time the window opens, instead of
+ * adding one more forwarded port per session to the Ports view. The
+ * workspace's devcontainer.json labels it.
+ */
+export const IN_CONTAINER_PROXY_PORT = 6081;
 
 export const DEFAULT_SETTINGS: WorkbenchSettings = {
   runtime: 'auto',

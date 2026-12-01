@@ -2,6 +2,13 @@ import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { ClipboardBridge } from './clipboardBridge';
 import type { ContainerManager } from './containerManager';
+import {
+  connectSrc,
+  localWsEndpoint,
+  type WsEndpoint,
+  wsEndpointFromExternalUri,
+  wsUrl,
+} from './desktopEndpoint';
 import { PDK_SWITCH_SCOPE } from './pdk';
 import type {
   DesktopResizeMode,
@@ -27,6 +34,9 @@ export class DesktopPanelManager implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private panelReady = false;
   private proxyPort: number | undefined;
+  /** Where the webview dials the proxy; see desktopEndpoint.ts. */
+  private wsEndpoint: WsEndpoint | undefined;
+  private proxyPortOfEndpoint: number | undefined;
   private lastConnectedPort: number | undefined;
   private readonly clipboardBridge: ClipboardBridge;
   private readonly statusListener: (status: WorkbenchStatus) => void;
@@ -60,6 +70,7 @@ export class DesktopPanelManager implements vscode.Disposable {
 
   async openOrReveal(column: vscode.ViewColumn = vscode.ViewColumn.Beside): Promise<void> {
     this.proxyPort = await this.manager.ensureProxyPort();
+    this.wsEndpoint = await this.resolveWsEndpoint(this.proxyPort);
 
     if (this.panel) {
       this.panel.reveal(column, false);
@@ -92,7 +103,7 @@ export class DesktopPanelManager implements vscode.Disposable {
     this.panelReady = false;
     this.lastConnectedPort = undefined;
 
-    panel.webview.html = this.buildHtml(panel.webview, this.proxyPort);
+    panel.webview.html = this.buildHtml(panel.webview, this.wsEndpoint);
 
     panel.webview.onDidReceiveMessage(
       (msg: WebviewToHostMessage) => {
@@ -161,6 +172,15 @@ export class DesktopPanelManager implements vscode.Disposable {
           noVncUrl: status.noVncUrl,
         });
       }
+    } else if (status.phase === 'in-container') {
+      // The Dev Container is up but its desktop isn't answering yet; the
+      // manager keeps looking and sends a status update when it does.
+      this.postMessage({
+        type: 'status',
+        phase: 'configuring',
+        pdk: status.activePdk,
+        message: 'Waiting for the EDA desktop in this container to start...',
+      });
     } else if (status.phase === 'stopped') {
       this.lastConnectedPort = undefined;
       this.postMessage({
@@ -201,10 +221,9 @@ export class DesktopPanelManager implements vscode.Disposable {
       return;
     }
     const settings = this.manager.getSettings();
-    const wsUrl = `ws://127.0.0.1:${this.proxyPort}/websockify`;
     this.postMessage({
       type: 'connect',
-      wsUrl,
+      wsUrl: wsUrl(this.wsEndpoint ?? localWsEndpoint(this.proxyPort)),
       password: status.vncPassword,
       phase: status.phase,
       pdk: status.activePdk,
@@ -310,7 +329,39 @@ export class DesktopPanelManager implements vscode.Disposable {
     return this.panel?.webview.postMessage(msg);
   }
 
-  private buildHtml(webview: vscode.Webview, proxyPort: number): string {
+  /**
+   * The address the webview dials for the proxy. In a remote window
+   * asExternalUri forwards the proxy port to the user's computer; see
+   * desktopEndpoint.ts. The proxy port doesn't change while the extension
+   * runs, so the result is reused.
+   */
+  private async resolveWsEndpoint(proxyPort: number): Promise<WsEndpoint> {
+    const local = localWsEndpoint(proxyPort);
+    if (!vscode.env.remoteName) {
+      return local;
+    }
+    if (this.wsEndpoint && this.proxyPortOfEndpoint === proxyPort) {
+      return this.wsEndpoint;
+    }
+    try {
+      const external = await vscode.env.asExternalUri(
+        vscode.Uri.parse(`http://127.0.0.1:${proxyPort}/`)
+      );
+      const endpoint = wsEndpointFromExternalUri(external, proxyPort);
+      this.proxyPortOfEndpoint = proxyPort;
+      this.log(
+        `[Desktop] Remote window (${vscode.env.remoteName}): the desktop proxy on port ${proxyPort} is reachable from this computer at ${endpoint.scheme}://${endpoint.authority}`
+      );
+      return endpoint;
+    } catch (err) {
+      this.log(
+        `[Desktop] Could not forward the desktop proxy port ${proxyPort}: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return local;
+    }
+  }
+
+  private buildHtml(webview: vscode.Webview, endpoint: WsEndpoint): string {
     const nonce = crypto.randomBytes(16).toString('base64');
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview', 'desktop.js')
@@ -335,7 +386,7 @@ export class DesktopPanelManager implements vscode.Disposable {
       `img-src ${webview.cspSource} data: blob:`,
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `script-src 'nonce-${nonce}'`,
-      `connect-src ws://127.0.0.1:${proxyPort} ws://localhost:${proxyPort} wss://127.0.0.1:${proxyPort} wss://localhost:${proxyPort}`,
+      connectSrc(endpoint, Boolean(vscode.env.remoteName)),
     ].join('; ');
 
     return `<!DOCTYPE html>

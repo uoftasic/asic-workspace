@@ -2,42 +2,16 @@ import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { CONTAINER_DESIGNS_DIR } from './config';
 import type { ContainerManager } from './containerManager';
-import {
-  containerToHostPath,
-  findContainerPathsInLine,
-  shellQuote,
-} from './pathMapping';
-import { buildPdkInitSnippet } from './pdk';
+import { containerToHostPath, findContainerPathsInLine } from './pathMapping';
+import { buildInteractiveShellScript } from './shellScript';
+
+export { buildInteractiveShellScript } from './shellScript';
 
 export interface OpenTerminalOptions {
   name?: string;
   containerCwd?: string;
   initialCommand?: string;
   pdk?: string;
-}
-
-/**
- * Build the bash startup script executed inside an interactive container terminal.
- */
-export function buildInteractiveShellScript(options: {
-  pdk: string;
-  containerCwd?: string;
-  initialCommand?: string;
-}): string {
-  const init = buildPdkInitSnippet(options.pdk, {
-    designsDir: CONTAINER_DESIGNS_DIR,
-    quiet: false,
-  });
-  const cwd = options.containerCwd || CONTAINER_DESIGNS_DIR;
-  const lines = [
-    init,
-    `cd ${shellQuote(cwd)} 2>/dev/null || cd ${shellQuote(CONTAINER_DESIGNS_DIR)}`,
-  ];
-  if (options.initialCommand) {
-    lines.push(options.initialCommand);
-  }
-  lines.push('exec bash -i');
-  return lines.join('\n');
 }
 
 export async function openContainerTerminal(

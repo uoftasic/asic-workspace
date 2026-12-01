@@ -5,6 +5,7 @@ import {
   CONTAINER_DESIGNS_DIR,
   CONTAINER_NOVNC_PORT,
   detectWorkspaceKind,
+  IN_CONTAINER_PROXY_PORT,
   readVolareLock,
   resolveImageRef,
   resolveImageTag,
@@ -39,6 +40,8 @@ export interface ContainerManagerDeps {
   arch?: string;
   inContainerOverride?: boolean;
   healthIntervalMs?: number;
+  /** In a Dev Container: how often to look for noVNC until it answers (0 = don't). */
+  inContainerPollMs?: number;
   readinessTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   checkHttpReady?: (port: number) => Promise<boolean>;
@@ -71,6 +74,7 @@ export class ContainerManager extends EventEmitter {
   private readonly arch: string;
   private readonly inContainer: boolean;
   private readonly healthIntervalMs: number;
+  private readonly inContainerPollMs: number;
   private readonly readinessTimeoutMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly checkHttpReady: (port: number) => Promise<boolean>;
@@ -79,6 +83,10 @@ export class ContainerManager extends EventEmitter {
 
   private readonly proxy = new LocalPortProxy();
   private healthTimer: NodeJS.Timeout | undefined;
+  private inContainerTimer: NodeJS.Timeout | undefined;
+  private inContainerRefresh: Promise<WorkbenchStatus> | undefined;
+  /** The noVNC port SendPrimary=0 was last set for, in a Dev Container. */
+  private sendPrimaryPort: number | undefined;
   private runtimeInfos: RuntimeInfo[] = [];
   private activeRuntime: OciRuntime | undefined;
   private activeContainerName: string;
@@ -98,6 +106,7 @@ export class ContainerManager extends EventEmitter {
       deps.runtimes ?? createAllRuntimes(this.runner, this.platform, this.arch);
     this.inContainer = deps.inContainerOverride ?? detectRunningInContainer();
     this.healthIntervalMs = deps.healthIntervalMs ?? 5000;
+    this.inContainerPollMs = deps.inContainerPollMs ?? 3000;
     this.readinessTimeoutMs = deps.readinessTimeoutMs ?? 60000;
     this.sleep =
       deps.sleep ??
@@ -180,7 +189,7 @@ export class ContainerManager extends EventEmitter {
   }
 
   async ensureProxyPort(): Promise<number> {
-    return this.proxy.ensureStarted();
+    return this.proxy.ensureStarted(this.inContainer ? IN_CONTAINER_PROXY_PORT : 0);
   }
 
   getProxyPort(): number | undefined {
@@ -284,16 +293,29 @@ export class ContainerManager extends EventEmitter {
     return this.getStatus();
   }
 
-  private async refreshInContainer(): Promise<WorkbenchStatus> {
+  private refreshInContainer(): Promise<WorkbenchStatus> {
+    // The poll below and a command can ask at the same time; probe once.
+    if (!this.inContainerRefresh) {
+      this.inContainerRefresh = this.doRefreshInContainer().finally(() => {
+        this.inContainerRefresh = undefined;
+      });
+    }
+    return this.inContainerRefresh;
+  }
+
+  private async findLocalNoVncPort(): Promise<number | undefined> {
     const envPort = Number(process.env.NO_VNC_PORT || 0);
     const candidates = envPort > 0 ? [envPort, 8080, 80] : [8080, 80];
-    let port: number | undefined;
     for (const p of candidates) {
       if (await this.checkHttpReady(p)) {
-        port = p;
-        break;
+        return p;
       }
     }
+    return undefined;
+  }
+
+  private async doRefreshInContainer(): Promise<WorkbenchStatus> {
+    const port = await this.findLocalNoVncPort();
     const pdks = this.discoverLocalPdks();
     this.status = {
       ...this.status,
@@ -307,8 +329,64 @@ export class ContainerManager extends EventEmitter {
       lastError: undefined,
     };
     this.proxy.setTargetPort(port);
+    if (port) {
+      this.stopInContainerWatch();
+      if (this.sendPrimaryPort !== port) {
+        this.sendPrimaryPort = port;
+        await this.configureClipboardInContainer();
+      }
+    } else {
+      this.startInContainerWatch();
+    }
     this.emitStatus();
     return this.getStatus();
+  }
+
+  /**
+   * In a Dev Container the desktop starts with the container and can still be
+   * starting when the extension activates. Until noVNC answers, look for it
+   * every few seconds, so that an open EDA Desktop tab connects by itself.
+   */
+  private startInContainerWatch(): void {
+    if (this.inContainerTimer || this.inContainerPollMs <= 0) {
+      return;
+    }
+    this.log('Waiting for the EDA desktop (noVNC) in this container to start...');
+    this.inContainerTimer = setInterval(() => {
+      void this.findLocalNoVncPort().then((port) => {
+        if (port) {
+          void this.refreshInContainer();
+        }
+      });
+    }, this.inContainerPollMs);
+    this.inContainerTimer.unref?.();
+  }
+
+  private stopInContainerWatch(): void {
+    if (this.inContainerTimer) {
+      clearInterval(this.inContainerTimer);
+      this.inContainerTimer = undefined;
+    }
+  }
+
+  /**
+   * SendPrimary=0 in a Dev Container. The workspace's post-start script sets
+   * it too; setting it here covers other dev container setups. It only changes
+   * a TigerVNC setting, so running it twice does no harm.
+   */
+  private async configureClipboardInContainer(): Promise<void> {
+    const res = await this.runner
+      .exec('vncconfig', ['-display', ':1', '-set', 'SendPrimary=0'], { timeoutMs: 5000 })
+      .catch((err: unknown) => ({
+        exitCode: -1,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : String(err),
+      }));
+    if (res.exitCode !== 0) {
+      this.log(
+        `[WARN] Could not set TigerVNC SendPrimary=0: ${res.stderr.trim() || res.stdout.trim()}`
+      );
+    }
   }
 
   private discoverLocalPdks(): string[] {
@@ -603,7 +681,7 @@ export class ContainerManager extends EventEmitter {
     args: string[];
   } {
     if (this.inContainer) {
-      return { binary: 'bash', args: ['-lc', bashCommand] };
+      return { binary: 'bash', args: ['-c', bashCommand] };
     }
     if (!this.activeRuntime) {
       throw new Error('Workbench container is not running.');
@@ -792,6 +870,7 @@ export class ContainerManager extends EventEmitter {
 
   dispose(): void {
     this.stopHealthMonitor();
+    this.stopInContainerWatch();
     this.proxy.dispose();
     this.removeAllListeners();
   }
