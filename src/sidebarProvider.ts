@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { ContainerManager } from './containerManager';
 import type { StartRoute } from './devContainer';
-import { listInstalledModules } from './modulesManager';
+import { hasCourseModules, listInstalledModules } from './modulesManager';
 import { getPdkDefinition, PDK_SWITCH_SCOPE } from './pdk';
 import type { CourseModule, SmokeTestReport } from './types';
 
@@ -21,6 +21,18 @@ class WorkbenchNode extends vscode.TreeItem {
     this.command = command;
     this.contextValue = contextValue;
   }
+}
+
+/** The course's manuals (uoftasic.courseManualUrl), with the site's host name. */
+function courseManualsNode(manualUrl: string): WorkbenchNode {
+  const node = new WorkbenchNode(
+    'Course Manuals',
+    new URL(manualUrl).host,
+    new vscode.ThemeIcon('link-external'),
+    { command: 'uoftasic.openCourseDocs', title: 'Open Course Manuals' }
+  );
+  node.tooltip = manualUrl;
+  return node;
 }
 
 export class WorkbenchTreeProvider
@@ -54,6 +66,7 @@ export class WorkbenchTreeProvider
     }
 
     const s = this.manager.getStatus();
+    const settings = this.manager.getSettings();
     const nodes: WorkbenchNode[] = [];
 
     const phaseIcon =
@@ -108,12 +121,12 @@ export class WorkbenchTreeProvider
       );
     }
 
+    // A course folder that isn't uoftasic/workspace shows its own name.
     const wsDesc =
-      s.workspaceKind === 'uoftasic'
-        ? 'UofT ASIC Workspace'
-        : s.workspaceKind === 'generic'
-          ? 'Generic ASIC Folder'
-          : 'No folder open';
+      s.workspaceKind === 'none'
+        ? 'No folder open'
+        : settings.courseName ||
+          (s.workspaceKind === 'uoftasic' ? 'UofT ASIC Workspace' : 'Generic ASIC Folder');
     nodes.push(
       new WorkbenchNode(
         'Workspace',
@@ -121,6 +134,11 @@ export class WorkbenchTreeProvider
         new vscode.ThemeIcon(s.workspaceKind === 'uoftasic' ? 'verified' : 'folder')
       )
     );
+    // The Course Modules view, which has the manuals link, shows only where
+    // course modules work. Elsewhere the link is here.
+    if (!hasCourseModules(s.workspacePath)) {
+      nodes.push(courseManualsNode(settings.courseManualUrl));
+    }
 
     if (s.mountMismatch && s.mountedSource) {
       const warnNode = new WorkbenchNode(
@@ -307,30 +325,40 @@ export class ToolsAndPdkTreeProvider
     const s = this.manager.getStatus();
     const activeDef = getPdkDefinition(s.activePdk);
 
-    const pdkChildren = s.availablePdks.map((pdkId) => {
-      const def = getPdkDefinition(pdkId);
-      const isActive = pdkId === s.activePdk;
-      return new WorkbenchNode(
-        pdkId,
-        isActive ? `${def.foundry} (active)` : def.foundry,
-        new vscode.ThemeIcon(isActive ? 'check' : 'layers'),
-        {
-          command: 'uoftasic.switchPdk',
-          title: `Switch PDK to ${pdkId}`,
-          arguments: [pdkId],
-        }
+    let activeNode: WorkbenchNode;
+    if (s.pdkPinned) {
+      // A course that allows one PDK: show it, with nothing to switch to.
+      activeNode = new WorkbenchNode(
+        `PDK: ${s.activePdk}`,
+        activeDef.stdCellLibrary || activeDef.foundry,
+        new vscode.ThemeIcon('layers')
       );
-    });
-
-    const activeNode = new WorkbenchNode(
-      `Active PDK: ${s.activePdk}`,
-      activeDef.stdCellLibrary || activeDef.foundry,
-      new vscode.ThemeIcon('layers'),
-      undefined,
-      vscode.TreeItemCollapsibleState.Expanded,
-      pdkChildren
-    );
-    activeNode.tooltip = PDK_SWITCH_SCOPE;
+      activeNode.tooltip = `This course uses ${s.activePdk}.`;
+    } else {
+      const pdkChildren = s.availablePdks.map((pdkId) => {
+        const def = getPdkDefinition(pdkId);
+        const isActive = pdkId === s.activePdk;
+        return new WorkbenchNode(
+          pdkId,
+          isActive ? `${def.foundry} (active)` : def.foundry,
+          new vscode.ThemeIcon(isActive ? 'check' : 'layers'),
+          {
+            command: 'uoftasic.switchPdk',
+            title: `Switch PDK to ${pdkId}`,
+            arguments: [pdkId],
+          }
+        );
+      });
+      activeNode = new WorkbenchNode(
+        `Active PDK: ${s.activePdk}`,
+        activeDef.stdCellLibrary || activeDef.foundry,
+        new vscode.ThemeIcon('layers'),
+        undefined,
+        vscode.TreeItemCollapsibleState.Expanded,
+        pdkChildren
+      );
+      activeNode.tooltip = PDK_SWITCH_SCOPE;
+    }
 
     return [
       activeNode,
@@ -403,7 +431,9 @@ export class ModulesTreeProvider
     const s = this.manager.getStatus();
     const items: vscode.TreeItem[] = [];
 
-    if (s.workspaceKind === 'uoftasic') {
+    // The view shows only in a folder with scripts/add_module.sh (the
+    // uoftasic.noCourseModules context key).
+    if (hasCourseModules(s.workspacePath)) {
       const mods = listInstalledModules(s.workspacePath);
       for (const mod of mods) {
         items.push(new ModuleTreeItem(mod));
@@ -416,25 +446,9 @@ export class ModulesTreeProvider
           { command: 'uoftasic.addModule', title: 'Add Course Module' }
         )
       );
-    } else {
-      items.push(
-        new WorkbenchNode(
-          'Clone UofT ASIC Workspace...',
-          'Unlock course modules',
-          new vscode.ThemeIcon('repo-clone'),
-          { command: 'uoftasic.cloneWorkspace', title: 'Clone UofT ASIC Workspace' }
-        )
-      );
     }
 
-    items.push(
-      new WorkbenchNode(
-        'Course Manuals',
-        'edu.uoftasic.com',
-        new vscode.ThemeIcon('link-external'),
-        { command: 'uoftasic.openCourseDocs', title: 'Open Course Manuals' }
-      )
-    );
+    items.push(courseManualsNode(this.manager.getSettings().courseManualUrl));
 
     return items;
   }

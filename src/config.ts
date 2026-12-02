@@ -14,6 +14,7 @@ export const DEFAULT_IMAGE = 'hpretl/iic-osic-tools';
 export const DEFAULT_IMAGE_TAG = '2026.08';
 export const DEFAULT_CONTAINER_NAME = 'asic-edu-osic';
 export const DEFAULT_PDK = 'sky130A';
+export const DEFAULT_COURSE_MANUAL_URL = 'https://edu.uoftasic.com/';
 export const CONTAINER_DESIGNS_DIR = '/foss/designs';
 export const CONTAINER_NOVNC_PORT = 8080;
 /**
@@ -42,6 +43,9 @@ export const DEFAULT_SETTINGS: WorkbenchSettings = {
   autoStart: false,
   checkLineEndings: true,
   useDevContainer: true,
+  courseName: '',
+  courseManualUrl: DEFAULT_COURSE_MANUAL_URL,
+  allowedPdks: [],
 };
 
 /**
@@ -181,6 +185,40 @@ export function sanitizeVncResolution(raw: string): string {
 }
 
 /**
+ * The course manual's URL: an http or https URL, or the UofT ASIC manuals.
+ */
+export function sanitizeCourseManualUrl(raw: unknown): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      return trimmed;
+    }
+  } catch {
+    // not a URL
+  }
+  return DEFAULT_COURSE_MANUAL_URL;
+}
+
+/**
+ * A course's PDK list: PDK names (folder names under /foss/pdks), in the
+ * course's order, without blanks or repeats. Anything but an array is no list.
+ */
+export function sanitizePdkList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const pdks: string[] = [];
+  for (const item of raw) {
+    const id = typeof item === 'string' ? item.trim() : '';
+    if (/^[A-Za-z0-9._-]+$/.test(id) && !pdks.includes(id)) {
+      pdks.push(id);
+    }
+  }
+  return pdks;
+}
+
+/**
  * Normalize VS Code raw configuration values into typed WorkbenchSettings.
  */
 export function normalizeSettings(raw: Partial<Record<keyof WorkbenchSettings, unknown>>): WorkbenchSettings {
@@ -247,5 +285,8 @@ export function normalizeSettings(raw: Partial<Record<keyof WorkbenchSettings, u
       typeof raw.useDevContainer === 'boolean'
         ? raw.useDevContainer
         : DEFAULT_SETTINGS.useDevContainer,
+    courseName: typeof raw.courseName === 'string' ? raw.courseName.trim() : '',
+    courseManualUrl: sanitizeCourseManualUrl(raw.courseManualUrl),
+    allowedPdks: sanitizePdkList(raw.allowedPdks),
   };
 }

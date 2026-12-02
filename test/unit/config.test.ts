@@ -4,7 +4,9 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildIsolatedContainerName,
+  DEFAULT_COURSE_MANUAL_URL,
   DEFAULT_IMAGE_TAG,
+  DEFAULT_SETTINGS,
   detectWorkspaceKind,
   normalizeSettings,
   parseVolareLockContent,
@@ -116,5 +118,49 @@ describe('config', () => {
     expect(norm.hostPort).toBe(0);
     expect(norm.appleCpus).toBe(0);
     expect(norm.vncResolution).toBe('1280x800');
+  });
+
+  it('leaves the course settings off when nothing sets them', () => {
+    const norm = normalizeSettings({});
+    expect(norm.courseName).toBe('');
+    expect(norm.courseManualUrl).toBe(DEFAULT_COURSE_MANUAL_URL);
+    expect(norm.courseManualUrl).toBe('https://edu.uoftasic.com/');
+    expect(norm.allowedPdks).toEqual([]);
+    expect(normalizeSettings(DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('reads a course name, manual URL and PDK list as a devcontainer.json sets them', () => {
+    const norm = normalizeSettings({
+      courseName: '  ECE334 ',
+      courseManualUrl: ' http://ece334-test.ece-repo.eecg.toronto.edu/ece334-docs-sky130/ ',
+      allowedPdks: ['sky130A'],
+    });
+    expect(norm.courseName).toBe('ECE334');
+    expect(norm.courseManualUrl).toBe(
+      'http://ece334-test.ece-repo.eecg.toronto.edu/ece334-docs-sky130/'
+    );
+    expect(norm.allowedPdks).toEqual(['sky130A']);
+  });
+
+  it('opens the UofT ASIC manuals for a manual URL that is not http or https', () => {
+    for (const bad of ['', 'edu.uoftasic.com', 'file:///etc/passwd', 'javascript:alert(1)', 42, null]) {
+      expect(normalizeSettings({ courseManualUrl: bad }).courseManualUrl).toBe(
+        DEFAULT_COURSE_MANUAL_URL
+      );
+    }
+    expect(normalizeSettings({ courseManualUrl: 'HTTPS://docs.example.org/x' }).courseManualUrl).toBe(
+      'HTTPS://docs.example.org/x'
+    );
+  });
+
+  it('keeps PDK names in the course\'s order, without blanks, repeats or other values', () => {
+    expect(
+      normalizeSettings({
+        allowedPdks: [' gf180mcuD', 'sky130A', '', 'sky130A', 7, 'bad name', 'ihp-sg13g2'],
+      }).allowedPdks
+    ).toEqual(['gf180mcuD', 'sky130A', 'ihp-sg13g2']);
+    expect(normalizeSettings({ allowedPdks: 'sky130A' }).allowedPdks).toEqual([]);
+    expect(normalizeSettings({ allowedPdks: { sky130A: true } }).allowedPdks).toEqual([]);
+    expect(normalizeSettings({ courseName: 334 }).courseName).toBe('');
   });
 });

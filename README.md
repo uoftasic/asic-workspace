@@ -51,6 +51,29 @@ The extension starts by itself when you open a folder that has `pdk/volare.lock`
 
 When VS Code runs in the `uoftasic/workspace` Dev Container, the opened folder is the clone at `/foss/designs`, which has `common/.designinit`, so the extension starts there as well, once it is installed in the container.
 
+## Course settings
+
+A course repository other than `uoftasic/workspace` can give the extension its name, its manuals and its PDKs in its `.devcontainer/devcontainer.json`, under `customizations.vscode.settings`:
+
+```jsonc
+"customizations": {
+  "vscode": {
+    "extensions": ["uoftasic.uoft-asic-workbench"],
+    "settings": {
+      "uoftasic.courseName": "ECE334",
+      "uoftasic.courseManualUrl": "https://courses.example.org/ece334/manual/",
+      "uoftasic.allowedPdks": ["sky130A"]
+    }
+  }
+}
+```
+
+- `uoftasic.courseName` is shown in the **Workbench** view in place of "UofT ASIC Workspace".
+- `uoftasic.courseManualUrl` is the page that **Course Manuals** and **UofT ASIC: Open Course Manuals** open. Without it, they open <https://edu.uoftasic.com/>.
+- `uoftasic.allowedPdks` lists the PDKs the course uses. With one PDK, the extension offers no PDK switch, and ASIC Shell terminals and the tools started from VS Code always use that PDK. With several, **Switch Active PDK** offers only those. Empty, the default, means every PDK in the image.
+
+The **Course Modules** view appears only in a folder with `scripts/add_module.sh`, which **Add Course Module** runs. In other folders the **Course Manuals** link is in the **Workbench** view.
+
 ## Local noVNC Server URL
 
 In the workspace's Dev Container, noVNC listens on port 6080 in the container, and VS Code forwards it to http://localhost:6080/ on your computer (or another port if 6080 is taken; the **Ports** panel shows it).

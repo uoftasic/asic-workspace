@@ -11,7 +11,7 @@ import {
   resolveImageTag,
 } from './config';
 import { hostPathsEqual, shellQuote } from './pathMapping';
-import { DEFAULT_2026_08_PDKS, parseDiscoveredPdks } from './pdk';
+import { applyAllowedPdks, DEFAULT_2026_08_PDKS, parseDiscoveredPdks } from './pdk';
 import {
   createAllRuntimes,
   type OciRuntime,
@@ -90,6 +90,8 @@ export class ContainerManager extends EventEmitter {
   private runtimeInfos: RuntimeInfo[] = [];
   private activeRuntime: OciRuntime | undefined;
   private activeContainerName: string;
+  /** The PDKs in the image, before the course's allowedPdks narrows them. */
+  private foundPdks: string[] = [...DEFAULT_2026_08_PDKS];
   private status: WorkbenchStatus;
   private busy = false;
 
@@ -129,8 +131,10 @@ export class ContainerManager extends EventEmitter {
       vncPassword: settings.vncPassword,
       activePdk: initialPdk,
       availablePdks: [...DEFAULT_2026_08_PDKS],
+      pdkPinned: false,
       inContainer: this.inContainer,
     };
+    this.applyPdks(this.foundPdks);
   }
 
   getStatus(): WorkbenchStatus {
@@ -153,11 +157,22 @@ export class ContainerManager extends EventEmitter {
     return this.workspacePath;
   }
 
-  setActivePdk(pdk: string): void {
-    if (pdk && pdk !== this.status.activePdk) {
+  /**
+   * Make `pdk` the PDK for new terminals and tool launches. Returns false, and
+   * changes nothing, for a PDK outside the course's allowedPdks.
+   */
+  setActivePdk(pdk: string): boolean {
+    if (
+      !pdk ||
+      (this.settings.allowedPdks.length > 0 && !this.status.availablePdks.includes(pdk))
+    ) {
+      return false;
+    }
+    if (pdk !== this.status.activePdk) {
       this.status.activePdk = pdk;
       this.emitStatus();
     }
+    return true;
   }
 
   setContainerName(name: string): void {
@@ -185,7 +200,17 @@ export class ContainerManager extends EventEmitter {
       this.activeRuntime?.kind
     );
     this.status.vncPassword = settings.vncPassword;
+    this.applyPdks(this.foundPdks);
     this.emitStatus();
+  }
+
+  /** Sets the PDKs found in the image, narrowed to the course's allowedPdks. */
+  private applyPdks(found: string[]): void {
+    this.foundPdks = [...found];
+    const pdks = applyAllowedPdks(found, this.status.activePdk, this.settings.allowedPdks);
+    this.status.availablePdks = pdks.available;
+    this.status.activePdk = pdks.active;
+    this.status.pdkPinned = pdks.pinned;
   }
 
   async ensureProxyPort(): Promise<number> {
@@ -324,10 +349,10 @@ export class ContainerManager extends EventEmitter {
       noVncPort: port,
       noVncUrl: port ? `http://127.0.0.1:${port}/` : undefined,
       vncPassword: process.env.VNC_PW || this.settings.vncPassword,
-      availablePdks: pdks.length > 0 ? pdks : [...DEFAULT_2026_08_PDKS],
       mountMismatch: false,
       lastError: undefined,
     };
+    this.applyPdks(pdks.length > 0 ? pdks : [...DEFAULT_2026_08_PDKS]);
     this.proxy.setTargetPort(port);
     if (port) {
       this.stopInContainerWatch();
@@ -805,9 +830,9 @@ export class ContainerManager extends EventEmitter {
       if (res.exitCode === 0) {
         const parsed = parseDiscoveredPdks(res.stdout);
         if (parsed.length > 0) {
-          this.status.availablePdks = parsed;
-          if (!parsed.includes(this.status.activePdk)) {
-            this.status.activePdk = parsed[0];
+          this.applyPdks(parsed);
+          if (!this.status.availablePdks.includes(this.status.activePdk)) {
+            this.status.activePdk = this.status.availablePdks[0];
           }
         }
       }

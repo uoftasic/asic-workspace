@@ -98,6 +98,34 @@ export function getPdkDefinition(pdkId: string): PdkDefinition {
 }
 
 /**
+ * The PDKs to offer and the active PDK, for a course that lists its PDKs in
+ * `uoftasic.allowedPdks`. `found` is what the image has (or the 2026.08 list
+ * before the extension has looked). The course's PDKs come in the course's
+ * order, without those the image lacks; if the image has none of them, the
+ * course's list as it is, so the extension never falls back to a PDK the
+ * course didn't name. The active PDK moves to the first of them when it isn't
+ * one, as when an earlier PDK switch left `uoftasic.defaultPdk` on IHP.
+ * `pinned`: one PDK, so there is nothing to switch to. With no course list,
+ * everything stays as it is.
+ */
+export function applyAllowedPdks(
+  found: readonly string[],
+  active: string,
+  allowed: readonly string[]
+): { available: string[]; active: string; pinned: boolean } {
+  if (allowed.length === 0) {
+    return { available: [...found], active, pinned: false };
+  }
+  const inImage = allowed.filter((id) => found.includes(id));
+  const available = inImage.length > 0 ? inImage : [...allowed];
+  return {
+    available,
+    active: available.includes(active) ? active : available[0],
+    pinned: available.length === 1,
+  };
+}
+
+/**
  * Parse output of listing `/foss/pdks` directories inside the container,
  * filtering out non-PDK entries such as `ciel` and metadata files.
  */

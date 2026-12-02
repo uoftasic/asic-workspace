@@ -102,7 +102,8 @@
         },
         {
           "id": "uoftasic.modulesView",
-          "name": "Course Modules"
+          "name": "Course Modules",
+          "when": "!uoftasic.noCourseModules"
         }
       ]
     },
@@ -274,7 +275,7 @@
       },
       {
         "command": "uoftasic.openCourseDocs",
-        "title": "Open Course Manuals (edu.uoftasic.com)",
+        "title": "Open Course Manuals",
         "category": "UofT ASIC",
         "icon": "$(book)"
       }
@@ -284,6 +285,14 @@
         {
           "command": "uoftasic.startWithoutDevContainer",
           "when": "!uoftasic.inContainer"
+        },
+        {
+          "command": "uoftasic.switchPdk",
+          "when": "!uoftasic.pdkPinned"
+        },
+        {
+          "command": "uoftasic.addModule",
+          "when": "!uoftasic.noCourseModules"
         }
       ],
       "view/title": [
@@ -309,7 +318,7 @@
         },
         {
           "command": "uoftasic.switchPdk",
-          "when": "view == uoftasic.toolsView",
+          "when": "view == uoftasic.toolsView && !uoftasic.pdkPinned",
           "group": "navigation@1"
         },
         {
@@ -516,6 +525,27 @@
           "type": "boolean",
           "default": true,
           "description": "Check shell and EDA config files (.sh, .designinit, xschemrc, .magicrc) for Windows CRLF line endings."
+        },
+        "uoftasic.courseName": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "markdownDescription": "Name of the course this folder belongs to, shown in the **Workbench** view in place of \"UofT ASIC Workspace\". For a course repository that isn't `uoftasic/workspace`; its `.devcontainer/devcontainer.json` can set this under `customizations.vscode.settings`."
+        },
+        "uoftasic.courseManualUrl": {
+          "type": "string",
+          "default": "https://edu.uoftasic.com/",
+          "scope": "window",
+          "markdownDescription": "Web address (`http` or `https`) of the course's manuals, which **Course Manuals** and **UofT ASIC: Open Course Manuals** open. A course's `.devcontainer/devcontainer.json` can set this under `customizations.vscode.settings`."
+        },
+        "uoftasic.allowedPdks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "window",
+          "markdownDescription": "The PDKs this course uses, such as `[\"sky130A\"]`. Empty: every PDK in the image. With one PDK, the extension offers no PDK switch, and ASIC Shell terminals and the tools started from VS Code use that PDK whatever `#uoftasic.defaultPdk#` says. With several, **Switch Active PDK** offers only those. A course's `.devcontainer/devcontainer.json` can set this under `customizations.vscode.settings`."
         }
       }
     }

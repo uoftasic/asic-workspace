@@ -31,6 +31,17 @@ export const UOFTASIC_COURSE_CATALOG: CatalogCourse[] = [
 ];
 
 /**
+ * Whether course modules work in this folder: it has `scripts/add_module.sh`,
+ * which `mod add` and Add Course Module run, as a uoftasic/workspace clone does.
+ */
+export function hasCourseModules(workspacePath: string | undefined): boolean {
+  if (!workspacePath) {
+    return false;
+  }
+  return fs.existsSync(path.join(workspacePath, 'scripts', 'add_module.sh'));
+}
+
+/**
  * List installed course modules under `<workspace>/modules/` matching `common/.designinit`'s `mod()`.
  */
 export function listInstalledModules(

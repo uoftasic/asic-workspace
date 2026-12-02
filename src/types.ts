@@ -38,6 +38,11 @@ export interface WorkbenchSettings {
   autoStart: boolean;
   checkLineEndings: boolean;
   useDevContainer: boolean;
+  /** The course's name, for a course folder that isn't uoftasic/workspace. */
+  courseName: string;
+  courseManualUrl: string;
+  /** The course's PDKs; empty for every PDK in the image. */
+  allowedPdks: string[];
 }
 
 export interface RuntimeInfo {
@@ -99,6 +104,8 @@ export interface WorkbenchStatus {
   vncPassword: string;
   activePdk: string;
   availablePdks: string[];
+  /** The course allows one PDK, so there is no PDK switch. */
+  pdkPinned: boolean;
   inContainer: boolean;
   mountedSource?: string;
   mountMismatch?: boolean;

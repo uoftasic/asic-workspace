@@ -77,7 +77,11 @@ export class WorkbenchStatusBar implements vscode.Disposable {
       }
       md.appendMarkdown(`- Image: \`${status.imageRef}\`\n`);
     }
-    md.appendMarkdown(`- Active PDK: \`${status.activePdk}\`. ${PDK_SWITCH_SCOPE}\n`);
+    if (status.pdkPinned) {
+      md.appendMarkdown(`- PDK: \`${status.activePdk}\`, the course's PDK\n`);
+    } else {
+      md.appendMarkdown(`- Active PDK: \`${status.activePdk}\`. ${PDK_SWITCH_SCOPE}\n`);
+    }
     if (status.noVncUrl) {
       md.appendMarkdown(`- Local noVNC URL: \`${status.noVncUrl}\`\n`);
     }

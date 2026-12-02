@@ -1,4 +1,3 @@
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
@@ -22,6 +21,7 @@ import {
 import { findCrlfFiles, fixCrlfInFiles } from './lineEndings';
 import {
   addCourseModule,
+  hasCourseModules,
   listInstalledModules,
   UOFTASIC_COURSE_CATALOG,
 } from './modulesManager';
@@ -77,6 +77,9 @@ function readVsCodeSettings(): WorkbenchSettings {
     autoStart: cfg.get('autoStart'),
     checkLineEndings: cfg.get('checkLineEndings'),
     useDevContainer: cfg.get('useDevContainer'),
+    courseName: cfg.get('courseName'),
+    courseManualUrl: cfg.get('courseManualUrl'),
+    allowedPdks: cfg.get('allowedPdks'),
   });
 }
 
@@ -266,7 +269,25 @@ export async function activate(
     modulesTree.refresh();
   };
 
+  // Context keys for package.json's "when" clauses. Both are false (or
+  // unset, before the extension starts) in a uoftasic/workspace clone, so the
+  // Course Modules view and the PDK switch show there.
+  const contextKeys = new Map<string, boolean>();
+  const setContextKey = (key: string, value: boolean): void => {
+    if (contextKeys.get(key) !== value) {
+      contextKeys.set(key, value);
+      void vscode.commands.executeCommand('setContext', key, value);
+    }
+  };
+  const updateContextKeys = (): void => {
+    const s = manager.getStatus();
+    setContextKey('uoftasic.noCourseModules', !hasCourseModules(s.workspacePath));
+    setContextKey('uoftasic.pdkPinned', s.pdkPinned);
+  };
+  updateContextKeys();
+
   manager.on('status', () => {
+    updateContextKeys();
     refreshAllTrees();
   });
 
@@ -624,6 +645,12 @@ export async function activate(
       'uoftasic.switchPdk',
       async (directPdk?: string) => {
         const status = manager.getStatus();
+        if (status.pdkPinned) {
+          void vscode.window.showInformationMessage(
+            `This course uses ${status.activePdk}. It has no other PDK to switch to.`
+          );
+          return;
+        }
         let chosen = directPdk;
         if (!chosen) {
           const picks = status.availablePdks.map((id) => {
@@ -644,7 +671,12 @@ export async function activate(
           chosen = sel?.label;
         }
         if (chosen) {
-          manager.setActivePdk(chosen);
+          if (!manager.setActivePdk(chosen)) {
+            void vscode.window.showWarningMessage(
+              `${chosen} isn't one of this course's PDKs: ${status.availablePdks.join(', ')}.`
+            );
+            return;
+          }
           await vscode.workspace
             .getConfiguration('uoftasic')
             .update('defaultPdk', chosen, vscode.ConfigurationTarget.Workspace);
@@ -847,7 +879,7 @@ export async function activate(
         void vscode.window.showWarningMessage('Open your workspace folder first.');
         return;
       }
-      if (!fs.existsSync(path.join(ws, 'scripts', 'add_module.sh'))) {
+      if (!hasCourseModules(ws)) {
         void vscode.window.showWarningMessage(
           'Course modules need a clone of uoftasic/workspace. This folder has no scripts/add_module.sh.'
         );
@@ -956,7 +988,9 @@ export async function activate(
     ),
 
     vscode.commands.registerCommand('uoftasic.openCourseDocs', async () => {
-      await vscode.env.openExternal(vscode.Uri.parse('https://edu.uoftasic.com/'));
+      await vscode.env.openExternal(
+        vscode.Uri.parse(manager.getSettings().courseManualUrl, true)
+      );
     })
   );
 

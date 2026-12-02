@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  applyAllowedPdks,
   buildPdkInitSnippet,
   DEFAULT_2026_08_PDKS,
   getPdkDefinition,
@@ -64,6 +65,53 @@ versions.txt
       'ihp-sg13cmos5l',
       'ihp-sg13g2',
     ]);
+  });
+
+  describe('a course\'s allowedPdks', () => {
+    const found = ['sky130A', 'gf180mcuD', 'ihp-sg13cmos5l', 'ihp-sg13g2'];
+
+    it('changes nothing without a course list', () => {
+      expect(applyAllowedPdks(found, 'ihp-sg13g2', [])).toEqual({
+        available: found,
+        active: 'ihp-sg13g2',
+        pinned: false,
+      });
+      // Not even an active PDK the image lacks, as 0.2.3 left it.
+      expect(applyAllowedPdks(found, 'sky130B', []).active).toBe('sky130B');
+      expect(applyAllowedPdks(['sky130A'], 'sky130A', []).pinned).toBe(false);
+    });
+
+    it('pins one PDK, over an IHP default left by an earlier switch', () => {
+      expect(applyAllowedPdks(found, 'ihp-sg13g2', ['sky130A'])).toEqual({
+        available: ['sky130A'],
+        active: 'sky130A',
+        pinned: true,
+      });
+    });
+
+    it('offers several in the course\'s order, without those the image lacks', () => {
+      expect(applyAllowedPdks(found, 'sky130A', ['ihp-sg13g2', 'sky130B', 'sky130A'])).toEqual({
+        available: ['ihp-sg13g2', 'sky130A'],
+        active: 'sky130A',
+        pinned: false,
+      });
+      expect(applyAllowedPdks(found, 'gf180mcuD', ['ihp-sg13g2', 'sky130A']).active).toBe(
+        'ihp-sg13g2'
+      );
+      // One of the course's PDKs is in the image: nothing to switch to.
+      expect(applyAllowedPdks(found, 'sky130A', ['sky130A', 'sky130B'])).toMatchObject({
+        available: ['sky130A'],
+        pinned: true,
+      });
+    });
+
+    it('keeps to the course\'s list when the image has none of it', () => {
+      expect(applyAllowedPdks(found, 'sky130A', ['my-pdk'])).toEqual({
+        available: ['my-pdk'],
+        active: 'my-pdk',
+        pinned: true,
+      });
+    });
   });
 
   it('hands the PDK to common/.designinit through ASIC_EDU_PDK and keeps its own switch as a fallback', () => {

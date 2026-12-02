@@ -6,6 +6,7 @@ import {
   ADD_MODULE_SCRIPT,
   addCourseModule,
   type ContainerExec,
+  hasCourseModules,
   listInstalledModules,
 } from '../../src/modulesManager';
 import { parseSmokeTestOutput } from '../../src/smokeTest';
@@ -31,6 +32,20 @@ describe('modulesManager', () => {
     const mods = listInstalledModules(dir);
     expect(mods.map((m) => m.name)).toEqual(['ad101', 'ic101_setup']);
     expect(mods[0].containerPath).toBe('/foss/designs/modules/ad101');
+  });
+
+  it('finds course modules only in a folder with scripts/add_module.sh', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uoftasic-mod-'));
+    tmpDirs.push(dir);
+    expect(hasCourseModules(undefined)).toBe(false);
+    // A course repo such as ECE334's: .designinit and smoke_test.sh, no add_module.sh.
+    fs.mkdirSync(path.join(dir, 'scripts'));
+    fs.mkdirSync(path.join(dir, 'common'));
+    fs.writeFileSync(path.join(dir, 'common', '.designinit'), '');
+    fs.writeFileSync(path.join(dir, 'scripts', 'smoke_test.sh'), '');
+    expect(hasCourseModules(dir)).toBe(false);
+    fs.writeFileSync(path.join(dir, 'scripts', 'add_module.sh'), '');
+    expect(hasCourseModules(dir)).toBe(true);
   });
 
   it('runs add_module.sh in the container with the name as its own argument', async () => {

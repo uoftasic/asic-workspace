@@ -11,6 +11,7 @@ import type {
   RuntimeInfo,
   RuntimeKind,
   StartContainerOptions,
+  WorkbenchSettings,
 } from '../../src/types';
 
 function createFakeRuntime(
@@ -184,6 +185,116 @@ describe('ContainerManager', () => {
       else process.env.PDK_ROOT = saved;
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  describe('a course that sets allowedPdks', () => {
+    // A Dev Container's /foss/pdks with sky130A and IHP SG13G2.
+    async function inContainer(
+      settings: Partial<WorkbenchSettings>,
+      body: (mgr: ContainerManager) => Promise<void>
+    ): Promise<void> {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uoftasic-pdks-'));
+      const saved = process.env.PDK_ROOT;
+      fs.mkdirSync(path.join(root, 'sky130A'));
+      fs.mkdirSync(path.join(root, 'ihp-sg13g2'));
+      process.env.PDK_ROOT = root;
+      const mgr = new ContainerManager({ ...DEFAULT_SETTINGS, ...settings }, '/foss/designs', {
+        runner: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }) },
+        inContainerOverride: true,
+        checkHttpReady: async () => false,
+        healthIntervalMs: 0,
+        inContainerPollMs: 0,
+      });
+      try {
+        await body(mgr);
+      } finally {
+        mgr.dispose();
+        if (saved === undefined) delete process.env.PDK_ROOT;
+        else process.env.PDK_ROOT = saved;
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    it('stays on its one PDK, whatever defaultPdk an earlier switch saved', async () => {
+      await inContainer({ defaultPdk: 'ihp-sg13g2', allowedPdks: ['sky130A'] }, async (mgr) => {
+        expect(mgr.getStatus()).toMatchObject({ activePdk: 'sky130A', pdkPinned: true });
+        const st = await mgr.refresh();
+        expect(st).toMatchObject({
+          availablePdks: ['sky130A'],
+          activePdk: 'sky130A',
+          pdkPinned: true,
+        });
+        expect(mgr.setActivePdk('ihp-sg13g2')).toBe(false);
+        expect(mgr.setActivePdk('sky130A')).toBe(true);
+        expect(mgr.getStatus().activePdk).toBe('sky130A');
+      });
+    });
+
+    it('switches among its PDKs only, and lets go when the setting is removed', async () => {
+      await inContainer({ allowedPdks: ['ihp-sg13g2', 'sky130A'] }, async (mgr) => {
+        const st = await mgr.refresh();
+        expect(st).toMatchObject({
+          availablePdks: ['ihp-sg13g2', 'sky130A'],
+          activePdk: 'sky130A',
+          pdkPinned: false,
+        });
+        expect(mgr.setActivePdk('ihp-sg13g2')).toBe(true);
+        expect(mgr.setActivePdk('gf180mcuD')).toBe(false);
+        expect(mgr.getStatus().activePdk).toBe('ihp-sg13g2');
+        mgr.updateContext({ ...DEFAULT_SETTINGS, allowedPdks: ['sky130A'] }, '/foss/designs');
+        expect(mgr.getStatus()).toMatchObject({ availablePdks: ['sky130A'], activePdk: 'sky130A' });
+        mgr.updateContext(DEFAULT_SETTINGS, '/foss/designs');
+        expect(mgr.getStatus()).toMatchObject({
+          availablePdks: ['sky130A', 'ihp-sg13g2'],
+          pdkPinned: false,
+        });
+      });
+    });
+
+    it('without the setting, offers every PDK and keeps the saved default, as 0.2.3 did', async () => {
+      await inContainer({ defaultPdk: 'ihp-sg13g2' }, async (mgr) => {
+        const st = await mgr.refresh();
+        expect(st).toMatchObject({
+          availablePdks: ['sky130A', 'ihp-sg13g2'],
+          activePdk: 'ihp-sg13g2',
+          pdkPinned: false,
+        });
+        expect(mgr.setActivePdk('gf180mcuD')).toBe(true);
+      });
+    });
+
+    it('applies to a container the extension attaches to, after it lists the PDKs', async () => {
+      const docker = createFakeRuntime('docker', {
+        inspection: {
+          exists: true,
+          running: true,
+          id: 'asic-edu-osic',
+          state: 'running',
+          mounts: [{ source: '/tmp/my-course', destination: '/foss/designs' }],
+          publishedPorts: [
+            { hostAddress: '127.0.0.1', hostPort: 8080, containerPort: 80, proto: 'tcp' },
+          ],
+          env: {},
+        },
+      });
+      const podman = createFakeRuntime('podman', { available: false, daemonRunning: false });
+      const apple = createFakeRuntime('container', { available: false, daemonRunning: false });
+      const mgr = new ContainerManager(
+        { ...DEFAULT_SETTINGS, defaultPdk: 'gf180mcuD', allowedPdks: ['sky130B', 'sky130A'] },
+        '/tmp/my-course',
+        {
+          runtimes: { docker: docker.runtime, podman: podman.runtime, container: apple.runtime },
+          inContainerOverride: false,
+          platform: 'linux',
+          arch: 'x64',
+          healthIntervalMs: 0,
+        }
+      );
+      const st = await mgr.refresh();
+      expect(st.phase).toBe('running');
+      expect(st).toMatchObject({ availablePdks: ['sky130A'], activePdk: 'sky130A', pdkPinned: true });
+      mgr.dispose();
+    });
   });
 
   it('in a Dev Container, keeps looking for the desktop until noVNC answers', async () => {
