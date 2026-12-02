@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- After **Dev Containers: Rebuild Container** with a Jupyter notebook open, the notebook ran cells only up to the first plot or slider. The next cell stayed queued, with the kernel idle, until you reloaded the window. Now, when the extension starts for the first time in a new container, it waits for the Jupyter extension, then closes the notebook tabs VS Code restored and opens them again in the same editor groups, with the same tab active. It saves a notebook with unsaved changes first, and leaves one that can't be saved as it is. In the rare layout where closing a group's tabs would move other editor groups, it reloads the window instead. The **UofT ASIC Workbench** output channel says what it did.
+
 ## 0.2.2
 
 - New icon, with the UofT ASIC maple leaf in the middle of the chip.
