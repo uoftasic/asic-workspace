@@ -2,7 +2,7 @@
   "name": "uoft-asic-workbench",
   "displayName": "UofT ASIC Workbench",
   "description": "All-in-one open-source analog and digital ASIC design IDE for VS Code: embedded noVNC EDA desktop with bidirectional clipboard and live resizing, Docker/Podman/Apple container orchestration, SKY130/IHP/GF180 PDKs, container shell, XSchem/KLayout/Magic/ngspice/Surfer integration, and UofT ASIC course modules.",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "publisher": "uoftasic",
   "author": {
     "name": "UofT ASIC Team",
