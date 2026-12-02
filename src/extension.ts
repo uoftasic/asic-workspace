@@ -25,6 +25,13 @@ import {
   listInstalledModules,
   UOFTASIC_COURSE_CATALOG,
 } from './modulesManager';
+import {
+  claimFirstStartInContainer,
+  countNotebooks,
+  type GroupSnapshot,
+  JUPYTER_EXTENSION_ID,
+  planNotebookReopen,
+} from './notebookReopen';
 import { getPdkDefinition } from './pdk';
 import { NodeCommandRunner } from './runtimes/execUtil';
 import {
@@ -75,6 +82,158 @@ function readVsCodeSettings(): WorkbenchSettings {
 
 function getPrimaryWorkspacePath(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
+
+/** The window's editor groups and tabs, for planNotebookReopen. */
+function snapshotTabGroups(): GroupSnapshot[] {
+  return vscode.window.tabGroups.all.map((group) => ({
+    viewColumn: group.viewColumn,
+    isActive: group.isActive,
+    tabs: group.tabs.map((tab) => {
+      const notebook = tab.input instanceof vscode.TabInputNotebook ? tab.input : undefined;
+      return {
+        notebookUri: notebook?.uri.toString(),
+        notebookType: notebook?.notebookType,
+        isDirty: tab.isDirty,
+        isPreview: tab.isPreview,
+        isActive: tab.isActive,
+      };
+    }),
+  }));
+}
+
+async function waitForExtension(
+  id: string,
+  timeoutMs: number
+): Promise<vscode.Extension<unknown> | undefined> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const extension = vscode.extensions.getExtension(id);
+    if (extension || Date.now() >= end) {
+      return extension;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/**
+ * On the extension's first start in a new container, such as after Dev
+ * Containers: Rebuild Container, closes the Jupyter notebook tabs VS Code
+ * restored and opens them again in the same groups, once the Jupyter extension
+ * is ready, so that their plots and sliders work (notebookReopen.ts says why).
+ * Saves a changed notebook first and leaves one alone that can't be saved.
+ * Does nothing when no notebook tab is open, or after the first start.
+ */
+async function reopenRestoredNotebooks(
+  context: vscode.ExtensionContext,
+  log: (line: string) => void
+): Promise<void> {
+  const marker = path.join(context.globalStorageUri.fsPath, 'first-start-in-container');
+  const claim = claimFirstStartInContainer(marker);
+  if (claim.error) {
+    log(`Notebook tabs: could not check ${marker} (${claim.error}); leaving them as they are.`);
+    return;
+  }
+  if (!claim.first) {
+    return;
+  }
+  const open = countNotebooks(planNotebookReopen(snapshotTabGroups()));
+  if (open === 0) {
+    log('First start in this container: no notebook tabs to reopen.');
+    return;
+  }
+  log(
+    `First start in this container, with ${open} notebook tab(s) open: reopening them once the Jupyter extension is ready, so that their plots and sliders work.`
+  );
+  const jupyter = await waitForExtension(JUPYTER_EXTENSION_ID, 120_000);
+  if (!jupyter) {
+    log(`Notebook tabs: ${JUPYTER_EXTENSION_ID} is not installed after 2 minutes; leaving them as they are.`);
+    return;
+  }
+  if (!jupyter.isActive) {
+    await jupyter.activate();
+  }
+  const label = (uri: string): string => vscode.workspace.asRelativePath(vscode.Uri.parse(uri));
+  // Plan again: the tabs may have changed while the Jupyter extension was installed.
+  const plan = planNotebookReopen(snapshotTabGroups());
+  for (const skipped of plan.skipped) {
+    log(`Notebook tabs: left ${label(skipped.uri)} as it is: ${skipped.reason}.`);
+  }
+  // Never lose an edit: save each changed notebook first, and leave alone one that can't be saved.
+  let unsaved = 0;
+  for (const group of plan.groups) {
+    for (const notebook of [...group.notebooks]) {
+      if (!notebook.dirty) {
+        continue;
+      }
+      const document = vscode.workspace.notebookDocuments.find(
+        (d) => d.uri.toString() === notebook.uri
+      );
+      let saved = false;
+      try {
+        saved = Boolean(await document?.save());
+      } catch (err) {
+        log(`Notebook tabs: saving ${label(notebook.uri)} failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (saved) {
+        log(`Notebook tabs: saved ${label(notebook.uri)} before reopening it.`);
+      } else {
+        unsaved++;
+        group.notebooks = group.notebooks.filter((n) => n !== notebook);
+        if (group.active === notebook.uri) {
+          group.active = undefined;
+        }
+        log(`Notebook tabs: left ${label(notebook.uri)} as it is: it has changes that could not be saved.`);
+      }
+    }
+  }
+  if (plan.reloadInstead) {
+    if (unsaved > 0) {
+      log(`Notebook tabs: not reloading the window (${plan.reloadInstead}), because a notebook has unsaved changes.`);
+      return;
+    }
+    log(`Notebook tabs: reloading the window instead of reopening them: ${plan.reloadInstead}.`);
+    await vscode.commands.executeCommand('workbench.action.reloadWindow');
+    return;
+  }
+  const reopened: string[] = [];
+  // Last group first, so that a group that closes with its last tab moves no other group.
+  for (const group of plan.groups) {
+    if (group.notebooks.length === 0) {
+      continue;
+    }
+    const uris = new Set(group.notebooks.map((n) => n.uri));
+    const tabGroup = vscode.window.tabGroups.all.find((g) => g.viewColumn === group.viewColumn);
+    const previousActive = tabGroup?.activeTab;
+    const tabs = (tabGroup?.tabs ?? []).filter(
+      (tab) => tab.input instanceof vscode.TabInputNotebook && uris.has(tab.input.uri.toString())
+    );
+    await vscode.window.tabGroups.close(tabs, true);
+    for (const notebook of group.notebooks) {
+      const document = await vscode.workspace.openNotebookDocument(vscode.Uri.parse(notebook.uri));
+      await vscode.window.showNotebookDocument(document, {
+        viewColumn: group.viewColumn,
+        preserveFocus: true,
+        preview: notebook.preview,
+      });
+      reopened.push(label(notebook.uri));
+    }
+    // Put the group's active tab back.
+    if (group.active) {
+      const document = await vscode.workspace.openNotebookDocument(vscode.Uri.parse(group.active));
+      await vscode.window.showNotebookDocument(document, {
+        viewColumn: group.viewColumn,
+        preserveFocus: group.viewColumn !== plan.focusViewColumn,
+      });
+    } else if (previousActive?.input instanceof vscode.TabInputText) {
+      await vscode.window.showTextDocument(previousActive.input.uri, {
+        viewColumn: group.viewColumn,
+        preserveFocus: group.viewColumn !== plan.focusViewColumn,
+        preview: previousActive.isPreview,
+      });
+    }
+  }
+  log(`Notebook tabs: closed and reopened ${reopened.join(', ')}.`);
 }
 
 export async function activate(
@@ -829,6 +988,14 @@ export async function activate(
   log(
     `Activated UofT ASIC Workbench (workspace=${initialStatus.workspaceKind}, phase=${initialStatus.phase}, runtime=${initialStatus.runtime ?? 'none'}, pdk=${initialStatus.activePdk})`
   );
+
+  // After Rebuild Container, reopen the notebook tabs VS Code restored too
+  // early. Once per container; see notebookReopen.ts.
+  if (initialStatus.inContainer) {
+    void reopenRestoredNotebooks(context, log).catch((err) =>
+      log(`Notebook tabs: ${err instanceof Error ? err.message : String(err)}`)
+    );
+  }
 
   // Beginner guardrail: detect Windows CRLF in .sh / .designinit / xschemrc / .magicrc
   if (settings.checkLineEndings && workspacePath) {
