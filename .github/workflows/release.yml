@@ -7,6 +7,9 @@ on:
 
 permissions:
   contents: write
+  # For the Marketplace's Trusted Publishing: vsce trades the job's GitHub
+  # OIDC token for a Marketplace credential that lasts 15 minutes.
+  id-token: write
 
 jobs:
   release:
@@ -37,22 +40,19 @@ jobs:
               --generate-notes
           fi
 
-      # Marketplace and Open VSX releases need a token each, saved as the repo
-      # secrets VSCE_PAT and OVSX_PAT. A step whose token is missing skips its
-      # publish and leaves a notice on the run; the GitHub Release above still
-      # has the .vsix. vsce comes from devDependencies (@vscode/vsce, locked in
-      # package-lock.json); ovsx is pinned to 1.4.0 in its step.
+      # The Marketplace publish needs no secret. It uses the Trusted Publishing
+      # policy on the uoftasic publisher (marketplace.visualstudio.com/manage),
+      # which names this repository and this workflow file, release.yml. vsce
+      # 4.1.1 or later comes from devDependencies (@vscode/vsce, locked in
+      # package-lock.json).
       - name: Publish to the VS Code Marketplace
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
-          if [ -z "${VSCE_PAT}" ]; then
-            echo "::notice title=VS Code Marketplace::Skipped: the VSCE_PAT secret is not set."
-            exit 0
-          fi
           VSIX=$(ls uoft-asic-workbench-*.vsix | head -n 1)
-          npx vsce publish --packagePath "$VSIX"
+          npx vsce publish --oidc --packagePath "$VSIX"
 
+      # Open VSX needs a token, saved as the repo secret OVSX_PAT. Without it
+      # this step skips its publish and leaves a notice on the run. ovsx is
+      # pinned to 1.4.0.
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
