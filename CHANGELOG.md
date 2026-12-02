@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- New icon, with the UofT ASIC maple leaf in the middle of the chip.
+
 ## 0.2.1
 
 - First release on the VS Code Marketplace, as `uoftasic.uoft-asic-workbench`. The extension is the same as 0.2.0.
