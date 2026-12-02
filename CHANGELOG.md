@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- First release on the VS Code Marketplace, as `uoftasic.uoft-asic-workbench`. The extension is the same as 0.2.0.
+
 ## 0.2.0
 
 - In a folder with a Dev Container configuration (`.devcontainer/devcontainer.json`), as a `uoftasic/workspace` clone has, the workbench runs in that Dev Container. On your computer, the sidebar's start action, the status bar item and **Start Workbench Container** reopen the folder in the container with VS Code's Dev Containers extension. If Dev Containers isn't installed, they offer to install it, then reopen. A command that needs the container, such as a tool launch, an ASIC Shell or the smoke test, asks before it reopens the folder. The extension doesn't add a prompt of its own when the folder opens; Dev Containers already shows one.
