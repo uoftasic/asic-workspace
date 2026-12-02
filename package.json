@@ -12,10 +12,10 @@
   "homepage": "https://edu.uoftasic.com/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/uoftasic/vscode-workspace.git"
+    "url": "https://github.com/uoftasic/asic-workspace.git"
   },
   "bugs": {
-    "url": "https://github.com/uoftasic/vscode-workspace/issues"
+    "url": "https://github.com/uoftasic/asic-workspace/issues"
   },
   "icon": "media/icon.png",
   "keywords": [

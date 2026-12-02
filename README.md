@@ -71,7 +71,7 @@ You can inspect the active port at any time from the **UofT ASIC Workbench** sid
 
 ## Installation (`.vsix`)
 
-Download the latest `uoft-asic-workbench-*.vsix` from [GitHub Releases](https://github.com/uoftasic/vscode-workspace/releases), then run:
+Download the latest `uoft-asic-workbench-*.vsix` from [GitHub Releases](https://github.com/uoftasic/asic-workspace/releases), then run:
 
 ```bash
 code --install-extension uoft-asic-workbench-0.2.0.vsix
@@ -84,6 +84,6 @@ To use it in a Dev Container, install it on your computer first, then put it in 
 ## Links
 
 - UofT ASIC Education Portal: <https://edu.uoftasic.com/>
-- Extension Repository: <https://github.com/uoftasic/vscode-workspace>
+- Extension Repository: <https://github.com/uoftasic/asic-workspace>
 - Shared Workspace Repo: <https://github.com/uoftasic/workspace>
 - Organization: <https://github.com/uoftasic>
