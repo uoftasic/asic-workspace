@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The default image is `hpretl/iic-osic-tools:2026.11`, the tag that `uoftasic/workspace` moves to in `pdk/volare.lock`. The extension uses this default only in folders without a `volare.lock`; a clone that still pins `2026.08` keeps using `2026.08`, and the `uoftasic.imageTag` setting still overrides both.
+- The 2026.11 image adds two PDKs, ASAP7 (`asap7`) and ICsprout 55nm (`ics55`). The PDK picker names them and the `uoftasic.defaultPdk` setting accepts them. In a folder without the workspace's `common/.designinit`, the extension sets `STD_CELL_LIBRARY` to `asap7sc7p5t` and `ICsprout55_SC9T_BASIC_SVT`, the libraries the image's `sak-pdk-script.sh` picks. Neither PDK has a Magic technology, so Magic started from VS Code on one of them opens with Magic's `minimum` technology, and klayout-magic-pcells doesn't support them.
+- Checked in the 2026.11 image: sky130A and gf180mcuD are still symlinks into `/foss/pdks/ciel`, the four course PDKs keep their standard cell libraries, KLayout technology names and Magic technology files, and `xsel`, which the clipboard tests use, is still there.
+
 ## 0.2.4
 
 - Settings for a course repository that isn't `uoftasic/workspace`, such as ECE334's. The repository's `.devcontainer/devcontainer.json` can set them under `customizations.vscode.settings`:

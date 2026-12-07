@@ -11,7 +11,7 @@ import type {
 } from './types';
 
 export const DEFAULT_IMAGE = 'hpretl/iic-osic-tools';
-export const DEFAULT_IMAGE_TAG = '2026.08';
+export const DEFAULT_IMAGE_TAG = '2026.11';
 export const DEFAULT_CONTAINER_NAME = 'asic-edu-osic';
 export const DEFAULT_PDK = 'sky130A';
 export const DEFAULT_COURSE_MANUAL_URL = 'https://edu.uoftasic.com/';

@@ -3,8 +3,12 @@ import { shellQuote } from './pathMapping';
 import type { PdkDefinition } from './types';
 
 /**
- * All open PDKs shipped in hpretl/iic-osic-tools:2026.08 (plus sky130B/gf180mcuC
- * supported by sak-pdk-script.sh for forward/custom-image compatibility).
+ * All open PDKs shipped in hpretl/iic-osic-tools:2026.11, plus sky130B and
+ * gf180mcuC, which the image's sak-pdk-script.sh also knows, for custom images.
+ * The standard cell libraries are the ones sak-pdk-script.sh picks. asap7 and
+ * ics55 are new in 2026.11. Neither has a Magic technology (Magic falls back
+ * to its "minimum" technology) or klayout-magic-pcells support, and ics55 has
+ * no xschemrc.
  */
 export const KNOWN_PDKS: Record<string, PdkDefinition> = {
   sky130A: {
@@ -63,6 +67,24 @@ export const KNOWN_PDKS: Record<string, PdkDefinition> = {
     gfPdkOption: 'C',
     supportsKlayoutMagicPcells: false,
   },
+  asap7: {
+    id: 'asap7',
+    label: 'ASAP7 (7nm predictive FinFET)',
+    foundry: 'ASU/ARM 7nm predictive',
+    stdCellLibrary: 'asap7sc7p5t',
+    klayoutTech: 'asap7',
+    magicTech: 'asap7',
+    supportsKlayoutMagicPcells: false,
+  },
+  ics55: {
+    id: 'ics55',
+    label: 'ICsprout 55nm (digital only)',
+    foundry: 'ICsprout 55nm',
+    stdCellLibrary: 'ICsprout55_SC9T_BASIC_SVT',
+    klayoutTech: 'ics55',
+    magicTech: 'ics55',
+    supportsKlayoutMagicPcells: false,
+  },
 };
 
 /**
@@ -74,11 +96,17 @@ export const KNOWN_PDKS: Record<string, PdkDefinition> = {
 export const PDK_SWITCH_SCOPE =
   "Used by ASIC Shell terminals and by tools started from VS Code. The EDA desktop's own terminal and icons don't use it.";
 
-export const DEFAULT_2026_08_PDKS = [
+/**
+ * The PDK folders in /foss/pdks of hpretl/iic-osic-tools:2026.11, sky130A
+ * first, for the PDK list before the extension has looked in the container.
+ */
+export const DEFAULT_IMAGE_PDKS = [
   'sky130A',
-  'ihp-sg13g2',
-  'ihp-sg13cmos5l',
+  'asap7',
   'gf180mcuD',
+  'ics55',
+  'ihp-sg13cmos5l',
+  'ihp-sg13g2',
 ];
 
 export function getPdkDefinition(pdkId: string): PdkDefinition {
@@ -99,7 +127,7 @@ export function getPdkDefinition(pdkId: string): PdkDefinition {
 
 /**
  * The PDKs to offer and the active PDK, for a course that lists its PDKs in
- * `uoftasic.allowedPdks`. `found` is what the image has (or the 2026.08 list
+ * `uoftasic.allowedPdks`. `found` is what the image has (or the 2026.11 list
  * before the extension has looked). The course's PDKs come in the course's
  * order, without those the image lacks; if the image has none of them, the
  * course's list as it is, so the extension never falls back to a PDK the

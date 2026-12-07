@@ -6,18 +6,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyAllowedPdks,
   buildPdkInitSnippet,
-  DEFAULT_2026_08_PDKS,
+  DEFAULT_IMAGE_PDKS,
   getPdkDefinition,
   parseDiscoveredPdks,
 } from '../../src/pdk';
 
 describe('pdk', () => {
-  it('defines accurate stdcell, KLayout tech, and Magic tech for all 2026.08 open PDKs', () => {
-    expect(DEFAULT_2026_08_PDKS).toEqual([
+  it('defines accurate stdcell, KLayout tech, and Magic tech for all 2026.11 open PDKs', () => {
+    expect(DEFAULT_IMAGE_PDKS).toEqual([
       'sky130A',
-      'ihp-sg13g2',
-      'ihp-sg13cmos5l',
+      'asap7',
       'gf180mcuD',
+      'ics55',
+      'ihp-sg13cmos5l',
+      'ihp-sg13g2',
     ]);
 
     expect(getPdkDefinition('sky130A')).toMatchObject({
@@ -41,6 +43,17 @@ describe('pdk', () => {
       magicTech: 'gf180mcuD',
       gfPdkOption: 'D',
     });
+    expect(getPdkDefinition('asap7')).toMatchObject({
+      stdCellLibrary: 'asap7sc7p5t',
+      klayoutTech: 'asap7',
+      supportsKlayoutMagicPcells: false,
+    });
+    expect(getPdkDefinition('ics55')).toMatchObject({
+      stdCellLibrary: 'ICsprout55_SC9T_BASIC_SVT',
+      klayoutTech: 'ics55',
+      supportsKlayoutMagicPcells: false,
+    });
+    expect(getPdkDefinition('asap7').gfPdkOption).toBeUndefined();
   });
 
   it('handles unknown custom PDKs gracefully', () => {
@@ -50,21 +63,19 @@ describe('pdk', () => {
   });
 
   it('parses discovered /foss/pdks directories, filtering ciel and putting sky130A first', () => {
+    // ls -1 /foss/pdks in hpretl/iic-osic-tools:2026.11.
     const raw = `
+asap7
 ciel
 gf180mcuD
+ics55
 ihp-sg13cmos5l
 ihp-sg13g2
 sky130A
 versions.txt
 [INFO] ignored banner
 `;
-    expect(parseDiscoveredPdks(raw)).toEqual([
-      'sky130A',
-      'gf180mcuD',
-      'ihp-sg13cmos5l',
-      'ihp-sg13g2',
-    ]);
+    expect(parseDiscoveredPdks(raw)).toEqual(DEFAULT_IMAGE_PDKS);
   });
 
   describe('a course\'s allowedPdks', () => {

@@ -11,7 +11,7 @@ import {
   resolveImageTag,
 } from './config';
 import { hostPathsEqual, shellQuote } from './pathMapping';
-import { applyAllowedPdks, DEFAULT_2026_08_PDKS, parseDiscoveredPdks } from './pdk';
+import { applyAllowedPdks, DEFAULT_IMAGE_PDKS, parseDiscoveredPdks } from './pdk';
 import {
   createAllRuntimes,
   type OciRuntime,
@@ -91,7 +91,7 @@ export class ContainerManager extends EventEmitter {
   private activeRuntime: OciRuntime | undefined;
   private activeContainerName: string;
   /** The PDKs in the image, before the course's allowedPdks narrows them. */
-  private foundPdks: string[] = [...DEFAULT_2026_08_PDKS];
+  private foundPdks: string[] = [...DEFAULT_IMAGE_PDKS];
   private status: WorkbenchStatus;
   private busy = false;
 
@@ -130,7 +130,7 @@ export class ContainerManager extends EventEmitter {
       workspaceKind: detectWorkspaceKind(workspacePath),
       vncPassword: settings.vncPassword,
       activePdk: initialPdk,
-      availablePdks: [...DEFAULT_2026_08_PDKS],
+      availablePdks: [...DEFAULT_IMAGE_PDKS],
       pdkPinned: false,
       inContainer: this.inContainer,
     };
@@ -352,7 +352,7 @@ export class ContainerManager extends EventEmitter {
       mountMismatch: false,
       lastError: undefined,
     };
-    this.applyPdks(pdks.length > 0 ? pdks : [...DEFAULT_2026_08_PDKS]);
+    this.applyPdks(pdks.length > 0 ? pdks : [...DEFAULT_IMAGE_PDKS]);
     this.proxy.setTargetPort(port);
     if (port) {
       this.stopInContainerWatch();
@@ -417,8 +417,9 @@ export class ContainerManager extends EventEmitter {
   private discoverLocalPdks(): string[] {
     const pdkRoot = process.env.PDK_ROOT || '/foss/pdks';
     try {
-      // In IIC-OSIC-TOOLS 2026.08, sky130A and gf180mcuD are symlinks into
-      // ciel/, so follow links: a Dirent for a symlink isn't a directory.
+      // In IIC-OSIC-TOOLS 2026.08 and 2026.11, sky130A and gf180mcuD are
+      // symlinks into ciel/, so follow links: a Dirent for a symlink isn't a
+      // directory.
       const dirs = fs.readdirSync(pdkRoot).filter((name) => {
         try {
           return fs.statSync(path.join(pdkRoot, name)).isDirectory();
