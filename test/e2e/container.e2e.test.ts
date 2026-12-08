@@ -328,8 +328,9 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.11 Container + Real noVNC Webview',
     expect(missing.stdout).toContain('OUT_PDK=sky130A');
     expect(missing.stderr).toContain('ASIC_EDU_PDK=sky130B is not a PDK');
 
-    // asap7 and ics55, new in 2026.11: .designinit loads them, and the
-    // klayout-magic-pcells plugin, which doesn't support them, gets no KMP_PDKS.
+    // asap7 and ics55, new in 2026.11: .designinit loads them, and leaves the
+    // klayout-magic-pcells plugin, which doesn't support them, off
+    // KLAYOUT_PATH, with no KMP_PDKS.
     for (const pdk of ['asap7', 'ics55']) {
       const res = await manager.execInContainer([
         'bash',
@@ -344,7 +345,20 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.11 Container + Real noVNC Webview',
       expect(res.exitCode, `PDK ${pdk} init failed: ${res.stderr}`).toBe(0);
       expect(res.stdout).toContain(`OUT_PDK=${pdk} OUT_PDKPATH=/foss/pdks/${pdk} OUT_KMP=unset`);
       expect(res.stdout).toContain(`/foss/pdks/${pdk}/libs.tech/klayout`);
-      expect(res.stdout).toContain('/foss/designs/klayout');
+      expect(res.stdout).not.toContain('/foss/designs/klayout');
+    }
+  });
+
+  it('passes smoke_test.sh for asap7 and ics55, with INFO lines for the tools they lack', async () => {
+    for (const pdk of ['asap7', 'ics55']) {
+      const res = await manager.execInContainer(
+        ['bash', '-lc', `bash /foss/designs/scripts/smoke_test.sh ${pdk}`],
+        { timeoutMs: 90000 }
+      );
+      expect(res.exitCode, res.stdout).toBe(0);
+      expect(res.stdout).toContain(`OK  KLayout technology ${pdk}`);
+      expect(res.stdout).toContain(`INFO  ${pdk} has no Magic technology`);
+      expect(res.stdout).not.toContain('WARN');
     }
   });
 
@@ -431,6 +445,15 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.11 Container + Real noVNC Webview',
     // Launch KLayout (with sky130A + klayout-magic-pcells)
     await manager.execDetachedInContainer(buildKlayoutCommand('sky130A'));
     expect(await waitForCondition(() => hasWindow(/klayout/i), 25000)).toBe(true);
+
+    // asap7: KLayout opens with its own technology and PCell library, and
+    // XSchem with its symbols. (Magic isn't started for asap7 or ics55: the
+    // extension shows a message instead.)
+    await manager.execInContainer(['bash', '-c', 'pkill -x xschem; pkill -x klayout; true']);
+    await manager.execDetachedInContainer(buildKlayoutCommand('asap7'));
+    expect(await waitForCondition(() => hasWindow(/"KLayout/), 25000)).toBe(true);
+    await manager.execDetachedInContainer(buildXschemCommand('asap7'));
+    expect(await waitForCondition(() => hasWindow(/xschem/i), 20000)).toBe(true);
 
     // Cleanly close launched EDA windows so desktop is tidy for noVNC test
     await manager.execInContainer([

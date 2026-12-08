@@ -56,6 +56,14 @@ export function parseSmokeTestOutput(
       continue;
     }
 
+    // smoke_test.sh's INFO lines say what a PDK has no setup for, such as
+    // Magic for asap7. They aren't faults.
+    const infoMatch = /^INFO\s{2,}(.+)$/.exec(trimmed);
+    if (infoMatch) {
+      items.push({ status: 'info', label: infoMatch[1].trim(), section });
+      continue;
+    }
+
     // Attach indented detail lines (e.g. ngspice version or remediation hints) to the last item
     if (/^\s{2,}\S/.test(line) && items.length > 0) {
       const prev = items[items.length - 1];

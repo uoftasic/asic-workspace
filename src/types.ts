@@ -121,6 +121,14 @@ export interface PdkDefinition {
   magicTech: string;
   gfPdkOption?: string;
   supportsKlayoutMagicPcells: boolean;
+  /** False for a PDK without a Magic technology (asap7, ics55). */
+  hasMagic: boolean;
+  /** False for a PDK without XSchem symbols or SPICE models (ics55). */
+  hasXschem: boolean;
+  /** The tools the PDK works with, for the PDK picker. Empty for a custom PDK. */
+  supports: string;
+  /** What the PDK can't do, said where a student picks it. Empty when nothing is missing. */
+  limits: string;
 }
 
 export interface CourseModule {

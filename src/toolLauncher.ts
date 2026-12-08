@@ -4,6 +4,7 @@ import { CONTAINER_DESIGNS_DIR } from './config';
 import type { ContainerManager } from './containerManager';
 import type { DesktopPanelManager } from './desktopPanel';
 import { hostToContainerPath } from './pathMapping';
+import { missingToolMessage } from './pdk';
 import { openContainerTerminal } from './terminalProfile';
 import {
   buildKlayoutCommand,
@@ -90,7 +91,21 @@ export class ToolLauncher {
     );
   }
 
+  /** Says why the active PDK can't use `tool`; true when it can. */
+  private pdkHasTool(tool: 'xschem' | 'magic'): boolean {
+    const message = missingToolMessage(this.manager.getStatus().activePdk, tool);
+    if (message) {
+      this.log(`[Tool] Not launching ${tool}: ${message}`);
+      void vscode.window.showWarningMessage(message);
+      return false;
+    }
+    return true;
+  }
+
   async launchXschem(uri?: vscode.Uri): Promise<void> {
+    if (!this.pdkHasTool('xschem')) {
+      return;
+    }
     await this.launchGuiTool('XSchem', buildXschemCommand, uri);
   }
 
@@ -99,6 +114,9 @@ export class ToolLauncher {
   }
 
   async launchMagic(uri?: vscode.Uri): Promise<void> {
+    if (!this.pdkHasTool('magic')) {
+      return;
+    }
     await this.launchGuiTool('Magic', buildMagicCommand, uri);
   }
 
