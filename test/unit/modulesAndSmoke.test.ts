@@ -139,6 +139,21 @@ OK  mod ic101_setup
     );
   });
 
+  it('reads INFO lines, which say what a PDK has no setup for, without failing the test', () => {
+    const sample = `
+OK  PDK asap7 at /foss/pdks/asap7
+INFO  asap7 has no Magic technology; use KLayout for its layout, DRC and LVS
+--- KLayout ---
+OK  KLayout technology asap7
+INFO  klayout-magic-pcells doesn't support asap7, so KLayout has no Magic menu for it
+=== All checks passed ===
+`;
+    const report = parseSmokeTestOutput(sample, 0);
+    expect(report.passed).toBe(true);
+    expect(report.items.map((i) => i.status)).toEqual(['ok', 'info', 'ok', 'info']);
+    expect(report.items[3].section).toBe('KLayout');
+  });
+
   it('captures WARN and FAIL statuses accurately', () => {
     const sample = `
 OK  ngspice

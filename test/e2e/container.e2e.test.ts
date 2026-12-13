@@ -28,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../src/config';
 import { ContainerManager } from '../../src/containerManager';
 import { findCrlfFiles, fixCrlfInFiles } from '../../src/lineEndings';
-import { buildPdkInitSnippet, DEFAULT_2026_08_PDKS } from '../../src/pdk';
+import { buildPdkInitSnippet, DEFAULT_IMAGE_PDKS, getPdkDefinition } from '../../src/pdk';
 import { addCourseModule } from '../../src/modulesManager';
 import type { OciRuntime } from '../../src/runtimes';
 import { AppleContainerRuntime } from '../../src/runtimes/appleContainerRuntime';
@@ -164,7 +164,7 @@ async function waitForCondition(
   return false;
 }
 
-describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview', () => {
+describe('Live E2E: Real IIC-OSIC-TOOLS 2026.11 Container + Real noVNC Webview', () => {
   const runner = new NodeCommandRunner();
   const runtime: OciRuntime =
     E2E_RUNTIME === 'container'
@@ -207,15 +207,14 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
     await runtime.removeContainer(TEST_CONTAINER_NAME).catch(() => undefined);
   });
 
-  it('starts real hpretl/iic-osic-tools:2026.08 container, waits for X11/noVNC, and disables SendPrimary (workspace#7)', async () => {
+  it('starts real hpretl/iic-osic-tools:2026.11 container, waits for X11/noVNC, and disables SendPrimary (workspace#7)', async () => {
     const status = await manager.ensureRunning();
     expect(status.phase).toBe('running');
     expect(status.runtime).toBe(E2E_RUNTIME);
     expect(status.noVncPort).toBeGreaterThan(1024);
     expect(status.mountMismatch).toBe(false);
-    expect(status.availablePdks).toEqual(
-      expect.arrayContaining(DEFAULT_2026_08_PDKS)
-    );
+    expect(status.imageRef).toBe('hpretl/iic-osic-tools:2026.11');
+    expect(status.availablePdks).toEqual(DEFAULT_IMAGE_PDKS);
 
     // Verify TigerVNC SendPrimary=0 was applied cleanly with NO autocutsel / vncconfig GUI daemon
     const sp = await manager.execInContainer([
@@ -274,7 +273,7 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
     expect(report.items.some((i) => i.status === 'ok' && i.label.includes('mod ic101_setup'))).toBe(true);
   });
 
-  it('initializes ALL 4 open PDKs in 2026.08 cleanly under strict set -euo pipefail', async () => {
+  it('initializes the 4 course PDKs in 2026.11 cleanly under strict set -euo pipefail', async () => {
     const expected: Array<{
       pdk: string;
       stdCell: string;
@@ -328,6 +327,63 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
     expect(missing.exitCode).toBe(0);
     expect(missing.stdout).toContain('OUT_PDK=sky130A');
     expect(missing.stderr).toContain('ASIC_EDU_PDK=sky130B is not a PDK');
+
+    // asap7 and ics55, new in 2026.11: .designinit loads them, and leaves the
+    // klayout-magic-pcells plugin, which doesn't support them, off
+    // KLAYOUT_PATH, with no KMP_PDKS.
+    for (const pdk of ['asap7', 'ics55']) {
+      const res = await manager.execInContainer([
+        'bash',
+        '-lc',
+        [
+          'set -euo pipefail',
+          buildPdkInitSnippet(pdk, { quiet: true }),
+          'echo "OUT_PDK=$PDK OUT_PDKPATH=$PDKPATH OUT_KMP=${KMP_PDKS:-unset}"',
+          'echo "OUT_KLAYOUT=$KLAYOUT_PATH"',
+        ].join('\n'),
+      ]);
+      expect(res.exitCode, `PDK ${pdk} init failed: ${res.stderr}`).toBe(0);
+      expect(res.stdout).toContain(`OUT_PDK=${pdk} OUT_PDKPATH=/foss/pdks/${pdk} OUT_KMP=unset`);
+      expect(res.stdout).toContain(`/foss/pdks/${pdk}/libs.tech/klayout`);
+      expect(res.stdout).not.toContain('/foss/designs/klayout');
+    }
+  });
+
+  it('passes smoke_test.sh for asap7 and ics55, with INFO lines for the tools they lack', async () => {
+    for (const pdk of ['asap7', 'ics55']) {
+      const res = await manager.execInContainer(
+        ['bash', '-lc', `bash /foss/designs/scripts/smoke_test.sh ${pdk}`],
+        { timeoutMs: 90000 }
+      );
+      expect(res.exitCode, res.stdout).toBe(0);
+      expect(res.stdout).toContain(`OK  KLayout technology ${pdk}`);
+      expect(res.stdout).toContain(`INFO  ${pdk} has no Magic technology`);
+      expect(res.stdout).not.toContain('WARN');
+    }
+  });
+
+  it("switches every 2026.11 PDK with the extension's own switch in a folder without .designinit", async () => {
+    // A generic design folder: the extension sources sak-pdk-script.sh itself
+    // and sets STD_CELL_LIBRARY from its own table, which must match the
+    // image's, and KLayout must find the technology the extension names.
+    for (const pdk of DEFAULT_IMAGE_PDKS) {
+      const def = getPdkDefinition(pdk);
+      const res = await manager.execInContainer([
+        'bash',
+        '-lc',
+        [
+          'set -euo pipefail',
+          buildPdkInitSnippet(pdk, { designsDir: '/tmp/e2e-generic-folder', quiet: true }),
+          'echo "OUT_PDK=$PDK OUT_STDCELL=$STD_CELL_LIBRARY OUT_GF=${GF_PDK_OPTION:-}"',
+          'test -d "$PDKPATH/libs.ref/$STD_CELL_LIBRARY"',
+          `grep -q '<name>${def.klayoutTech}</name>' "$PDKPATH"/libs.tech/klayout/tech/*.lyt`,
+        ].join('\n'),
+      ]);
+      expect(res.exitCode, `PDK ${pdk} own switch failed: ${res.stdout}${res.stderr}`).toBe(0);
+      expect(res.stdout).toContain(
+        `OUT_PDK=${pdk} OUT_STDCELL=${def.stdCellLibrary} OUT_GF=${def.gfPdkOption ?? ''}\n`
+      );
+    }
   });
 
   it('runs the smoke test on sky130A while another PDK is active', async () => {
@@ -389,6 +445,15 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
     // Launch KLayout (with sky130A + klayout-magic-pcells)
     await manager.execDetachedInContainer(buildKlayoutCommand('sky130A'));
     expect(await waitForCondition(() => hasWindow(/klayout/i), 25000)).toBe(true);
+
+    // asap7: KLayout opens with its own technology and PCell library, and
+    // XSchem with its symbols. (Magic isn't started for asap7 or ics55: the
+    // extension shows a message instead.)
+    await manager.execInContainer(['bash', '-c', 'pkill -x xschem; pkill -x klayout; true']);
+    await manager.execDetachedInContainer(buildKlayoutCommand('asap7'));
+    expect(await waitForCondition(() => hasWindow(/"KLayout/), 25000)).toBe(true);
+    await manager.execDetachedInContainer(buildXschemCommand('asap7'));
+    expect(await waitForCondition(() => hasWindow(/xschem/i), 20000)).toBe(true);
 
     // Cleanly close launched EDA windows so desktop is tidy for noVNC test
     await manager.execInContainer([
@@ -555,7 +620,7 @@ describe('Live E2E: Real IIC-OSIC-TOOLS 2026.08 Container + Real noVNC Webview',
 
     // 4b. Container X11 CLIPBOARD -> Host (Webview emits clipboardFromDesktop)
     const desktopPayload = 'UOFT_ASIC_DESKTOP_TO_HOST_99';
-    // xsel -ib sets X11 CLIPBOARD selection (xsel is shipped in iic-osic-tools:2026.08)
+    // xsel -ib sets X11 CLIPBOARD selection (xsel is shipped in iic-osic-tools:2026.08 and 2026.11)
     const setClipRes = await manager.execInContainer([
       'bash',
       '-c',

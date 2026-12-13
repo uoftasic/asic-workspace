@@ -46,12 +46,13 @@ describe('config', () => {
     });
   });
 
-  it('reads real uoftasic/workspace volare.lock when present', () => {
-    const realWs = path.resolve(__dirname, '../../../workspace');
+  it('reads real uoftasic/workspace volare.lock when present, pinned to the default tag', () => {
+    const realWs =
+      process.env.UOFTASIC_WORKSPACE_PATH || path.resolve(__dirname, '../../../workspace');
     if (fs.existsSync(realWs)) {
       const lock = readVolareLock(realWs);
       expect(lock.pdk).toBe('sky130A');
-      expect(lock.imageTag).toBe('2026.08');
+      expect(lock.imageTag).toBe(DEFAULT_IMAGE_TAG);
       expect(detectWorkspaceKind(realWs)).toBe('uoftasic');
     }
   });

@@ -9,7 +9,8 @@ async function main(): Promise<void> {
     extensionDevelopmentPath,
     'out/test/integration/suite/index.js'
   );
-  const workspaceToOpen = path.resolve(extensionDevelopmentPath, '../workspace');
+  const workspaceToOpen =
+    process.env.UOFTASIC_WORKSPACE_PATH || path.resolve(extensionDevelopmentPath, '../workspace');
 
   // Prefer locally installed VS Code on macOS if available (VS Code 1.147+ uses `Code`, older uses `Electron`)
   const localCandidates = [

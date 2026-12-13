@@ -59,14 +59,14 @@ describe('UofT ASIC Workbench — Real VS Code Extension Host Tests', () => {
     const status = api.getStatus();
     assert.strictEqual(status.workspaceKind, 'uoftasic');
     assert.ok(
-      status.imageRef.includes('2026.08'),
-      `Expected imageRef to include 2026.08 from volare.lock, got ${status.imageRef}`
+      status.imageRef.includes('2026.11'),
+      `Expected imageRef to include 2026.11 from volare.lock, got ${status.imageRef}`
     );
     assert.strictEqual(status.activePdk, 'sky130A');
   });
 
-  it('switches active PDK across all 2026.08 open PDKs and restores sky130A', async () => {
-    for (const pdk of ['ihp-sg13g2', 'ihp-sg13cmos5l', 'gf180mcuD', 'sky130A']) {
+  it('switches active PDK across all 2026.11 open PDKs and restores sky130A', async () => {
+    for (const pdk of ['ihp-sg13g2', 'ihp-sg13cmos5l', 'gf180mcuD', 'asap7', 'ics55', 'sky130A']) {
       await vscode.commands.executeCommand('uoftasic.switchPdk', pdk);
       assert.strictEqual(
         api.getStatus().activePdk,

@@ -29,7 +29,7 @@ class MockRunner implements CommandRunner {
 
 const SAMPLE_START_OPTS: StartContainerOptions = {
   containerName: 'asic-edu-osic',
-  imageRef: 'hpretl/iic-osic-tools:2026.08',
+  imageRef: 'hpretl/iic-osic-tools:2026.11',
   workspacePath: '/Users/alice/workspace',
   hostNoVncPort: 8080,
   containerNoVncPort: 8080,
@@ -92,7 +92,7 @@ describe('OCI runtimes (Docker, Podman, Apple container)', () => {
         return {
           exitCode: 0,
           stdout:
-            'NAME                   TAG      DIGEST\nhpretl/iic-osic-tools  2026.08  3c371645b19c\n',
+            'NAME                   TAG      DIGEST\nhpretl/iic-osic-tools  2026.11  bc8a36ad88a3\n',
           stderr: '',
         };
       }
@@ -117,12 +117,12 @@ describe('OCI runtimes (Docker, Podman, Apple container)', () => {
       )
     ).toBe(true);
 
-    expect(await rt.hasImage('docker.io/hpretl/iic-osic-tools:2026.08')).toBe(true);
-    expect(await rt.hasImage('docker.io/hpretl/iic-osic-tools:2026.11')).toBe(false);
+    expect(await rt.hasImage('docker.io/hpretl/iic-osic-tools:2026.11')).toBe(true);
+    expect(await rt.hasImage('docker.io/hpretl/iic-osic-tools:2026.08')).toBe(false);
 
     const runArgs = rt.buildRunArgs({
       ...SAMPLE_START_OPTS,
-      imageRef: 'docker.io/hpretl/iic-osic-tools:2026.08',
+      imageRef: 'docker.io/hpretl/iic-osic-tools:2026.11',
     });
     expect(runArgs).toContain('--cpus');
     expect(runArgs).toContain('10');
@@ -159,7 +159,7 @@ describe('OCI runtimes (Docker, Podman, Apple container)', () => {
       {
         id: 'asic-edu-osic',
         configuration: {
-          image: { reference: 'docker.io/hpretl/iic-osic-tools:2026.08' },
+          image: { reference: 'docker.io/hpretl/iic-osic-tools:2026.11' },
           initProcess: {
             environment: ['VNC_PW=abc123', 'NO_VNC_PORT=8080'],
           },
@@ -192,7 +192,7 @@ describe('OCI runtimes (Docker, Podman, Apple container)', () => {
         Name: '/asic-edu-osic',
         State: { Status: 'running', Running: true },
         Config: {
-          Image: 'hpretl/iic-osic-tools:2026.08',
+          Image: 'hpretl/iic-osic-tools:2026.11',
           Env: ['VNC_PW=mysecret'],
         },
         Mounts: [{ Source: '/home/dev/workspace', Destination: '/foss/designs' }],

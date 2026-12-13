@@ -6,18 +6,22 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyAllowedPdks,
   buildPdkInitSnippet,
-  DEFAULT_2026_08_PDKS,
+  DEFAULT_IMAGE_PDKS,
   getPdkDefinition,
+  missingToolMessage,
   parseDiscoveredPdks,
+  pdkPickerDetail,
 } from '../../src/pdk';
 
 describe('pdk', () => {
-  it('defines accurate stdcell, KLayout tech, and Magic tech for all 2026.08 open PDKs', () => {
-    expect(DEFAULT_2026_08_PDKS).toEqual([
+  it('defines accurate stdcell, KLayout tech, and Magic tech for all 2026.11 open PDKs', () => {
+    expect(DEFAULT_IMAGE_PDKS).toEqual([
       'sky130A',
-      'ihp-sg13g2',
-      'ihp-sg13cmos5l',
+      'asap7',
       'gf180mcuD',
+      'ics55',
+      'ihp-sg13cmos5l',
+      'ihp-sg13g2',
     ]);
 
     expect(getPdkDefinition('sky130A')).toMatchObject({
@@ -41,6 +45,50 @@ describe('pdk', () => {
       magicTech: 'gf180mcuD',
       gfPdkOption: 'D',
     });
+    expect(getPdkDefinition('asap7')).toMatchObject({
+      stdCellLibrary: 'asap7sc7p5t',
+      klayoutTech: 'asap7',
+      supportsKlayoutMagicPcells: false,
+    });
+    expect(getPdkDefinition('ics55')).toMatchObject({
+      stdCellLibrary: 'ICsprout55_SC9T_BASIC_SVT',
+      klayoutTech: 'ics55',
+      supportsKlayoutMagicPcells: false,
+    });
+    expect(getPdkDefinition('asap7').gfPdkOption).toBeUndefined();
+  });
+
+  it('says what asap7 and ics55 support, and what they lack, in 2026.11', () => {
+    // Checked in the 2026.11 image: asap7 has libs.tech/xschem and
+    // libs.tech/ngspice but no magic or netgen folder; ics55 has none of the four.
+    expect(getPdkDefinition('asap7')).toMatchObject({ hasMagic: false, hasXschem: true });
+    expect(getPdkDefinition('ics55')).toMatchObject({ hasMagic: false, hasXschem: false });
+    for (const pdk of ['sky130A', 'gf180mcuD', 'ihp-sg13g2', 'ihp-sg13cmos5l']) {
+      expect(getPdkDefinition(pdk)).toMatchObject({ hasMagic: true, hasXschem: true, limits: '' });
+      expect(missingToolMessage(pdk, 'magic')).toBeUndefined();
+      expect(missingToolMessage(pdk, 'xschem')).toBeUndefined();
+    }
+    expect(getPdkDefinition('asap7').limits).toBe(
+      'asap7 has no Magic technology or netgen setup; use KLayout for layout, DRC and LVS.'
+    );
+    expect(getPdkDefinition('ics55').limits).toBe(
+      'ics55 is digital only: no SPICE models, XSchem symbols, Magic or netgen.'
+    );
+
+    expect(missingToolMessage('asap7', 'magic')).toContain('asap7 has no Magic technology');
+    expect(missingToolMessage('asap7', 'xschem')).toBeUndefined();
+    expect(missingToolMessage('ics55', 'magic')).toContain('ics55 has no Magic technology');
+    expect(missingToolMessage('ics55', 'xschem')).toContain('digital design only');
+    // A custom PDK isn't stopped: the extension can't know what it has.
+    expect(missingToolMessage('my-open-pdk', 'magic')).toBeUndefined();
+
+    expect(pdkPickerDetail(getPdkDefinition('asap7'))).toBe(
+      'XSchem, ngspice, KLayout (PCells, DRC, LVS), LibreLane. No Magic or netgen • STD_CELL_LIBRARY=asap7sc7p5t'
+    );
+    expect(pdkPickerDetail(getPdkDefinition('ics55'))).toBe(
+      'Digital only: LibreLane, KLayout (DRC, LVS). No SPICE models, XSchem, Magic or netgen • STD_CELL_LIBRARY=ICsprout55_SC9T_BASIC_SVT'
+    );
+    expect(pdkPickerDetail(getPdkDefinition('my-open-pdk'))).toBe('my-open-pdk (Custom PDK)');
   });
 
   it('handles unknown custom PDKs gracefully', () => {
@@ -50,21 +98,19 @@ describe('pdk', () => {
   });
 
   it('parses discovered /foss/pdks directories, filtering ciel and putting sky130A first', () => {
+    // ls -1 /foss/pdks in hpretl/iic-osic-tools:2026.11.
     const raw = `
+asap7
 ciel
 gf180mcuD
+ics55
 ihp-sg13cmos5l
 ihp-sg13g2
 sky130A
 versions.txt
 [INFO] ignored banner
 `;
-    expect(parseDiscoveredPdks(raw)).toEqual([
-      'sky130A',
-      'gf180mcuD',
-      'ihp-sg13cmos5l',
-      'ihp-sg13g2',
-    ]);
+    expect(parseDiscoveredPdks(raw)).toEqual(DEFAULT_IMAGE_PDKS);
   });
 
   describe('a course\'s allowedPdks', () => {
@@ -138,6 +184,15 @@ versions.txt
       snippet.indexOf('sak-pdk-script.sh')
     );
     expect(snippet).toContain('qt.qpa.theme.gnome=false');
+  });
+
+  it('leaves klayout-magic-pcells off KLAYOUT_PATH for a PDK it does not support', () => {
+    for (const pdk of ['asap7', 'ics55']) {
+      const snippet = buildPdkInitSnippet(pdk);
+      expect(snippet).toContain('unset KMP_PDKS');
+      expect(snippet).not.toContain("'/foss/designs/klayout'");
+    }
+    expect(buildPdkInitSnippet('sky130A')).toContain("'/foss/designs/klayout'");
   });
 
   it('unsets variables the fallback cannot fill for PDKs the tables do not know', () => {

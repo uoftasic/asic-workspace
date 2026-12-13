@@ -278,7 +278,9 @@ export class WorkbenchTreeProvider
             ? new vscode.ThemeIcon('pass', new vscode.ThemeColor('testing.iconPassed'))
             : item.status === 'warn'
               ? new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground'))
-              : new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
+              : item.status === 'info'
+                ? new vscode.ThemeIcon('info')
+                : new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
         const n = new WorkbenchNode(item.label, item.section, icon);
         if (item.detail) {
           n.tooltip = item.detail;
@@ -333,12 +335,14 @@ export class ToolsAndPdkTreeProvider
         activeDef.stdCellLibrary || activeDef.foundry,
         new vscode.ThemeIcon('layers')
       );
-      activeNode.tooltip = `This course uses ${s.activePdk}.`;
+      activeNode.tooltip = [`This course uses ${s.activePdk}.`, activeDef.supports]
+        .filter(Boolean)
+        .join('\n');
     } else {
       const pdkChildren = s.availablePdks.map((pdkId) => {
         const def = getPdkDefinition(pdkId);
         const isActive = pdkId === s.activePdk;
-        return new WorkbenchNode(
+        const node = new WorkbenchNode(
           pdkId,
           isActive ? `${def.foundry} (active)` : def.foundry,
           new vscode.ThemeIcon(isActive ? 'check' : 'layers'),
@@ -348,6 +352,10 @@ export class ToolsAndPdkTreeProvider
             arguments: [pdkId],
           }
         );
+        if (def.supports) {
+          node.tooltip = def.supports;
+        }
+        return node;
       });
       activeNode = new WorkbenchNode(
         `Active PDK: ${s.activePdk}`,
@@ -364,7 +372,9 @@ export class ToolsAndPdkTreeProvider
       activeNode,
       new WorkbenchNode(
         'XSchem',
-        'Schematic capture & SPICE netlist',
+        activeDef.hasXschem
+          ? 'Schematic capture & SPICE netlist'
+          : `No SPICE models or symbols for ${s.activePdk}`,
         new vscode.ThemeIcon('circuit-board'),
         { command: 'uoftasic.launchXschem', title: 'Launch XSchem' }
       ),
@@ -376,7 +386,9 @@ export class ToolsAndPdkTreeProvider
       ),
       new WorkbenchNode(
         'Magic',
-        `Full-custom layout & DRC/LVS (${activeDef.magicTech})`,
+        activeDef.hasMagic
+          ? `Full-custom layout & DRC/LVS (${activeDef.magicTech})`
+          : `No Magic technology for ${s.activePdk}`,
         new vscode.ThemeIcon('wand'),
         { command: 'uoftasic.launchMagic', title: 'Launch Magic' }
       ),

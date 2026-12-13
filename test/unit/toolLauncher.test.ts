@@ -18,12 +18,15 @@ describe('toolLauncher command builders', () => {
     expect(cmd).toContain("exec xschem --rcfile \"${XSCHEMRC}\" '/foss/designs/lab 1/amp.sch'");
   });
 
-  it('builds KLayout command with correct initial-technology and -n tech for every 2026.08 PDK', () => {
+  it('builds KLayout command with correct initial-technology and -n tech for every 2026.11 PDK', () => {
+    // The <name> in each PDK's libs.tech/klayout/tech/*.lyt in 2026.11.
     const cases: Array<[string, string]> = [
       ['sky130A', 'sky130A'],
       ['ihp-sg13g2', 'sg13g2'],
       ['ihp-sg13cmos5l', 'sg13cmos5l'],
       ['gf180mcuD', 'gf180mcu'],
+      ['asap7', 'asap7'],
+      ['ics55', 'ics55'],
     ];
     for (const [pdk, tech] of cases) {
       const cmd = buildKlayoutCommand(pdk, '/foss/designs/chip.gds');

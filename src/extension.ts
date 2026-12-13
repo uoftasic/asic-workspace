@@ -32,7 +32,7 @@ import {
   JUPYTER_EXTENSION_ID,
   planNotebookReopen,
 } from './notebookReopen';
-import { getPdkDefinition } from './pdk';
+import { getPdkDefinition, pdkPickerDetail } from './pdk';
 import { NodeCommandRunner } from './runtimes/execUtil';
 import {
   ModulesTreeProvider,
@@ -658,9 +658,7 @@ export async function activate(
             return {
               label: id,
               description: id === status.activePdk ? 'Active' : def.foundry,
-              detail: def.stdCellLibrary
-                ? `STD_CELL_LIBRARY=${def.stdCellLibrary} • KLayout tech=${def.klayoutTech}`
-                : def.label,
+              detail: pdkPickerDetail(def),
             };
           });
           const sel = await vscode.window.showQuickPick(picks, {
@@ -682,8 +680,9 @@ export async function activate(
             .update('defaultPdk', chosen, vscode.ConfigurationTarget.Workspace);
           log(`Switched active PDK to ${chosen}`);
           desktopPanel.notifyToast(`Active PDK: ${chosen}`);
+          const limits = getPdkDefinition(chosen).limits;
           void vscode.window.showInformationMessage(
-            `New ASIC Shell terminals and XSchem, KLayout and Magic started from VS Code will use ${chosen}. The EDA desktop's own terminal and icons stay on their PDK (sky130A in a UofT ASIC workspace).`
+            `New ASIC Shell terminals and XSchem, KLayout and Magic started from VS Code will use ${chosen}. The EDA desktop's own terminal and icons stay on their PDK (sky130A in a UofT ASIC workspace).${limits ? ` ${limits}` : ''}`
           );
         }
       }

@@ -101,7 +101,11 @@ function createFakeRuntime(
       if (cmd.join(' ').includes('/foss/pdks')) {
         return {
           exitCode: 0,
-          stdout: opts.pdksStdout ?? 'sky130A\nihp-sg13g2\nihp-sg13cmos5l\ngf180mcuD\n',
+          // The PDK folders of hpretl/iic-osic-tools:2026.11, as the
+          // extension lists them (ls -1d */ | basename).
+          stdout:
+            opts.pdksStdout ??
+            'asap7\nciel\ngf180mcuD\nics55\nihp-sg13cmos5l\nihp-sg13g2\nsky130A\n',
           stderr: '',
         };
       }
@@ -161,13 +165,15 @@ describe('ContainerManager', () => {
     mgr.dispose();
   });
 
-  it('in a container, lists PDK folders that are symlinks, as sky130A is in 2026.08', async () => {
+  it('in a container, lists PDK folders that are symlinks, as sky130A and gf180mcuD are in 2026.11', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uoftasic-pdks-'));
     const saved = process.env.PDK_ROOT;
     try {
       fs.mkdirSync(path.join(root, 'ciel', 'sky130', 'sky130A'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'ciel', 'gf180mcu', 'gf180mcuD'), { recursive: true });
       fs.mkdirSync(path.join(root, 'ihp-sg13g2'));
       fs.symlinkSync(path.join('ciel', 'sky130', 'sky130A'), path.join(root, 'sky130A'));
+      fs.symlinkSync(path.join('ciel', 'gf180mcu', 'gf180mcuD'), path.join(root, 'gf180mcuD'));
       fs.writeFileSync(path.join(root, 'versions.txt'), '');
       process.env.PDK_ROOT = root;
       const mgr = new ContainerManager(DEFAULT_SETTINGS, '/foss/designs', {
@@ -178,7 +184,7 @@ describe('ContainerManager', () => {
         inContainerPollMs: 0,
       });
       const st = await mgr.refresh();
-      expect(st.availablePdks).toEqual(['sky130A', 'ihp-sg13g2']);
+      expect(st.availablePdks).toEqual(['sky130A', 'gf180mcuD', 'ihp-sg13g2']);
       mgr.dispose();
     } finally {
       if (saved === undefined) delete process.env.PDK_ROOT;
@@ -337,7 +343,7 @@ describe('ContainerManager', () => {
       running: true,
       id: 'asic-edu-osic',
       state: 'running',
-      image: 'hpretl/iic-osic-tools:2026.08',
+      image: 'hpretl/iic-osic-tools:2026.11',
       mounts: [{ source: '/tmp/my-asic', destination: '/foss/designs' }],
       publishedPorts: [
         { hostAddress: '127.0.0.1', hostPort: 80, containerPort: 80, proto: 'tcp' },
@@ -429,8 +435,15 @@ describe('ContainerManager', () => {
     expect(st.phase).toBe('running');
     expect(st.runtime).toBe('container');
     expect(st.noVncPort).toBe(8091);
-    expect(st.availablePdks).toEqual(['sky130A', 'gf180mcuD', 'ihp-sg13cmos5l', 'ihp-sg13g2']);
-    expect(apple.calls).toContain('pullImage:docker.io/hpretl/iic-osic-tools:2026.08');
+    expect(st.availablePdks).toEqual([
+      'sky130A',
+      'asap7',
+      'gf180mcuD',
+      'ics55',
+      'ihp-sg13cmos5l',
+      'ihp-sg13g2',
+    ]);
+    expect(apple.calls).toContain('pullImage:docker.io/hpretl/iic-osic-tools:2026.11');
     expect(apple.calls).toContain('exec:vncconfig -display :1 -set SendPrimary=0');
 
     // Simulate external container kill while running
